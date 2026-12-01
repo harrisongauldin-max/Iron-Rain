@@ -85,6 +85,8 @@ async def main():
         o = await pg.evaluate("()=>{const el=document.getElementById('sfeed'); return {open:el.classList.contains('open'), heads:[...el.querySelectorAll('.ibh')].map(h=>h.dataset.ibf), rec:el.querySelectorAll('.frow.ib-record').length}}")
         check(o['open'] and o['heads'] == ['now', 'week', 'record'] and o['rec'] >= 1, f"open (R): the three sections ({o})")
         await pg.evaluate("()=>document.querySelector('#sfeed [data-ibf=record]').click()"); await pg.wait_for_timeout(300)
+        try: await pg.wait_for_function("()=>document.querySelectorAll('#sfeed .frow.ib-record').length===0", timeout=5000)  # slow machines redraw later
+        except Exception: pass
         rec = await pg.evaluate("()=>document.querySelectorAll('#sfeed .frow.ib-record').length")
         check(rec == 0, 'a section folds on a click')
         go = await pg.evaluate("()=>{const r=document.querySelector('#sfeed .frow[data-go] .fm'); if(!r) return null; const id=r.parentElement.dataset.go; r.click(); const s=window.__CAMP.V.sel; return [id, s&&s.w];}")
