@@ -49,6 +49,9 @@ async def main():
         await pg.goto(URL); await pg.wait_for_timeout(3500)
         await pg.evaluate("()=>document.querySelector('[data-mode=camp]').click()"); await pg.wait_for_timeout(300)
         await pg.evaluate("()=>document.getElementById('start').click()"); await pg.wait_for_timeout(4500)
+        try:  # on a slow machine the briefing opens after the fixed wait; wait for it, so it is closed before the keys below
+            await pg.wait_for_function("()=>window.__CAMP && window.__CAMP.C.on && !document.getElementById('smodal').classList.contains('hide')", timeout=30000)
+        except Exception: pass
         for _ in range(4):
             if await pg.evaluate("()=>document.getElementById('smodal').classList.contains('hide')"): break
             await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
