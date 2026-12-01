@@ -20,7 +20,7 @@ This repository is the master copy of Iron Rain. The claude.ai artifact (slug `f
   2. Wait for `ci-ok` on its head commit: `gh api repos/harrisongauldin-max/Iron-Rain/commits/<sha>/check-runs --jq '.check_runs[] | [.name,.conclusion] | @tsv'`. A failing test's last lines are in its annotations: `gh api repos/harrisongauldin-max/Iron-Rain/check-runs/<id>/annotations`.
   3. Fast-forward `main` to that same commit and push it.
 - **Notes-only commits** (only `.md` files, such as a `PUBLISHED.md` record) go the same way. `ci-ok` passes them in about a minute.
-- The `balance (does not block)` jobs are stochastic. They report, but never block.
+- The `report (does not block)` jobs (the stochastic balance tests, and `inbox.py` until it is reliable on GitHub's runners) report, but never block.
 - Still run the tests locally before pushing: serve with `bash tests/serve.sh`, then `python3 tests/smoke.py`.
 - Changes to `js/enemyai.js`, `js/sim.js`, `js/morale.js` or `js/abilities.js`: also run `bash tests/run_tournament.sh` and compare against the previous summary.
 - Graphics changes need a look on the user's real GPU (the built-in browser on their linked computer), since headless runs use SwiftShader.
