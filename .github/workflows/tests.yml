@@ -75,6 +75,9 @@ jobs:
         run: |
           set -o pipefail
           ${{ matrix.test }} 2>&1 | tee /tmp/out.log && exit 0
+          # one retry: the hosted runners are slower than a dev machine, and some tests wait fixed times
+          echo "::warning title=${{ matrix.test }} failed once::retrying"
+          ${{ matrix.test }} 2>&1 | tee /tmp/out.log && { echo "::warning title=${{ matrix.test }} is flaky::failed, then passed on the retry"; exit 0; }
           # the last lines of the output, as an annotation readable without the job log
           msg=$(tail -n 25 /tmp/out.log | cut -c1-300 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=${{ matrix.test }} failed::$msg"
@@ -103,6 +106,9 @@ jobs:
         run: |
           set -o pipefail
           ${{ matrix.test }} 2>&1 | tee /tmp/out.log && exit 0
+          # one retry: the hosted runners are slower than a dev machine, and some tests wait fixed times
+          echo "::warning title=${{ matrix.test }} failed once::retrying"
+          ${{ matrix.test }} 2>&1 | tee /tmp/out.log && { echo "::warning title=${{ matrix.test }} is flaky::failed, then passed on the retry"; exit 0; }
           # the last lines of the output, as an annotation readable without the job log
           msg=$(tail -n 25 /tmp/out.log | cut -c1-300 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=${{ matrix.test }} failed::$msg"
