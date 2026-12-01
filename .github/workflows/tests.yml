@@ -1,0 +1,107 @@
+# Iron Rain tests on every push and pull request (task CI, claude/tasks.md).
+# "ci-ok" is the one check that protects main: it passes only when the syntax check and every
+# blocking test pass. The balance tests are stochastic: they run and report, but never block.
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Did anything but notes change?
+        run: |
+          base="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then base="${{ github.event.pull_request.base.sha }}"; fi
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            base=$(git merge-base HEAD origin/main 2>/dev/null || echo "")
+          fi
+          if [ -z "$base" ] || [ "$base" = "$(git rev-parse HEAD)" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(git diff --name-only "$base" HEAD)
+          echo "$files"
+          if echo "$files" | grep -qvE '\.md$'; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
+
+  syntax:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Every module parses
+        run: |
+          bad=0
+          for f in js/*.js; do node --input-type=module --check < "$f" || { echo "::error file=$f::does not parse"; bad=1; }; done
+          exit $bad
+
+  test:
+    needs: [changes, syntax]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - python3 tests/smoke.py
+          - python3 tests/planet_campaign.py
+          - python3 tests/parley.py
+          - python3 tests/inbox.py
+          - python3 tests/session_log.py
+          - python3 tests/champion_houses.py
+          - python3 tests/battle_camera.py
+          - node tests/planet_war.mjs
+          - node tests/planet_fit.mjs
+    name: ${{ matrix.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: ${{ matrix.test }}
+
+  balance:
+    needs: [changes, syntax]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        test:
+          - python3 tests/food.py
+          - python3 tests/late_game.py
+          - python3 tests/counters.py
+          - python3 tests/prizes.py
+          - python3 tests/attack_balance.py
+    name: "balance (does not block): ${{ matrix.test }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: ${{ matrix.test }}
+
+  ci-ok:
+    needs: [changes, syntax, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All blocking checks passed, or only notes changed
+        run: |
+          echo "changes=${{ needs.changes.result }} syntax=${{ needs.syntax.result }} test=${{ needs.test.result }}"
+          [ "${{ needs.changes.result }}" = "success" ] || exit 1
+          if [ "${{ needs.changes.outputs.code }}" = "false" ]; then exit 0; fi
+          [ "${{ needs.syntax.result }}" = "success" ] && [ "${{ needs.test.result }}" = "success" ]

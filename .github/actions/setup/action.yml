@@ -1,0 +1,20 @@
+name: Set up the test page
+description: Python with Playwright, Node, and the game served at http://127.0.0.1:8773/index.html (the tests' default IR_URL).
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - shell: bash
+      run: |
+        pip install --quiet playwright
+        # the tests drive the runner's own Google Chrome (/usr/bin/google-chrome) with SwiftShader
+        test -x /usr/bin/google-chrome || { sudo apt-get update -q && sudo apt-get install -y -q google-chrome-stable; }
+        /usr/bin/google-chrome --version
+        nohup python3 -m http.server 8773 --bind 127.0.0.1 > /tmp/server.log 2>&1 &
+        for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8773/index.html && exit 0; sleep 1; done
+        echo "the test server did not start"; cat /tmp/server.log; exit 1
