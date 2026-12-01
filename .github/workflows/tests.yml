@@ -18,7 +18,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - id: diff
@@ -39,8 +39,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Every module parses
@@ -69,9 +69,16 @@ jobs:
           - node tests/planet_fit.mjs
     name: ${{ matrix.test }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-      - run: ${{ matrix.test }}
+      - name: Run
+        run: |
+          set -o pipefail
+          ${{ matrix.test }} 2>&1 | tee /tmp/out.log && exit 0
+          # the last lines of the output, as an annotation readable without the job log
+          msg=$(tail -n 25 /tmp/out.log | cut -c1-300 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=${{ matrix.test }} failed::$msg"
+          exit 1
 
   balance:
     needs: [changes, syntax]
@@ -90,9 +97,16 @@ jobs:
           - python3 tests/attack_balance.py
     name: "balance (does not block): ${{ matrix.test }}"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
-      - run: ${{ matrix.test }}
+      - name: Run
+        run: |
+          set -o pipefail
+          ${{ matrix.test }} 2>&1 | tee /tmp/out.log && exit 0
+          # the last lines of the output, as an annotation readable without the job log
+          msg=$(tail -n 25 /tmp/out.log | cut -c1-300 | sed -e 's/%/%25/g' | sed -e ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=${{ matrix.test }} failed::$msg"
+          exit 1
 
   ci-ok:
     needs: [changes, syntax, test]
