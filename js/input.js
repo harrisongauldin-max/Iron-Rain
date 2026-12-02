@@ -4,7 +4,7 @@ import { clamp, hyp } from './util.js';
 import { enqueue, nukesOf } from './sim.js';
 import { command, nukeCommand, pickAt, toggleHangars, formGroup, setFormation, setStance, cycle, selGroup , launchAt } from './commands.js';
 import { FORMATIONS, STANCES } from './sim.js';
-import { toWorld, project, footprint, setView, viewIsDefault, ELEV, ELEV0, AZ } from './cam.js';
+import { toWorld, project, footprint, setView, viewIsDefault, ELEV, ELEV0, AZ, composeOpening } from './cam.js';
 import { WINGS } from './render.js';
 import { toast, togglePause, showHelp, forceUI, $, builder, toggleCmdPanel, worldJump, lastAlert, toggleLog, OPTS, saveOpts } from './ui.js';
 import { WORLDS } from './solar.js';
@@ -38,6 +38,17 @@ export function toggleFollow(s) {
   const vr = t.def.vr0 ? t.def.vr0 * (S.hullX || 30) / 30 : t.r; S.cam.z = clamp(Math.max(S.cam.z, S.H * .1 / vr), .02, 4);
 }
 export function endFollow() { S.follow = null; S.followW = null; }
+// A1 gap 1 (graphics): the battle's opening shot. The camera follows a point just ahead of our flagship, low over the
+// plane and through a long lens (cam.js composeOpening), with the world up-screen; the view eases down into it from the
+// top-down frame and back up when the follow ends (frameFleets on Begin, or the player taking the camera). The point
+// carries the lens as `shot.fov`: the renderer eases FOV to it while this follow holds, and home afterwards.
+export function openingShot(ships, world) {
+  const L = ships.filter(s => !s.dead && !s.offField && !s.def.static && !s.def.fighter && !s.def.shell); if (!L.length || !world || !world.r) return;
+  const f = L.reduce((a, b) => (b.def.vr0 || b.r) > (a.def.vr0 || a.r) ? b : a), vr = f.def.vr0 ? f.def.vr0 * (S.hullX || 30) / 30 : f.r;
+  const v = composeOpening(f.x, f.y, vr, world.x, world.y, world.r);
+  S.follow = { x: v.x, y: v.y, title: 'THE OPENING', shot: { fov: v.fov } }; S.followW = null; S.dirShot = null; FV.el = v.el; FV.az = v.az;
+  S.cam.x = v.x; S.cam.y = v.y; S.cam.z = v.z;
+}
 S.camReset = () => { S.follow = null; S.followW = null; S.dirShot = null; setView(ELEV0, 0); };
 const DIR_PRI = { nuke: 3, kill: 2, board: 1, reactor: 1 }, DIR_WHAT = { nuke: 'NUCLEAR LAUNCH', kill: 'A CAPITAL SHIP IS DYING', board: 'BOARDERS AWAY', reactor: 'REACTOR BREACH' };
 S.cue = (kind, x, y, r) => {

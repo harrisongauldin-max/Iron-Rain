@@ -17,7 +17,7 @@ import { hyp } from './util.js';
 import * as TC from './tactics.js';
 import * as AB from './abilities.js';
 import { setHelm, launchAt, toggleHangars, LAUNCH_R } from './commands.js';
-import { setTargetMode, setNukeMode } from './input.js';
+import { setTargetMode, setNukeMode, openingShot } from './input.js';
 import { nukesOf as nukesOn } from './sim.js';
 import { HELMS } from './sim.js';
 import * as AG from './agents.js';
@@ -479,7 +479,7 @@ function setupDeploy(inc) {
   }
   // the AI, attacking, may come out of the Sun
   if (B.attTeam === 1 && !B.space && Math.random() < .35) applyApproach(1, 'sun');
-  frameField();
+  frameField(); if (!B.space) openingShot(mobile(0), b); /* A1 gap 1 (graphics): the opening shot, our flagship with the world beyond; frameField's top-down frame is what the view eases back to on Begin */
 }
 // the opening view: our line and what we came for (the world, or the enemy out in open space) in one frame, top down.
 // The battle camera is kept between battles, so without this the field could open on empty space where the last one was
@@ -628,6 +628,7 @@ function deployClick(e) {
   else if (d.dform) { const g = S.bgroups[d.dform]; if (g) { const i = FORMATIONS.findIndex(f => f[0] === g.formation); g.formation = FORMATIONS[(i + 1) % FORMATIONS.length][0]; } }
   else if (d.dstance) { const g = S.bgroups[d.dstance]; if (g) { const i = STANCES.findIndex(f => f[0] === g.stance); g.stance = STANCES[(i + 1) % STANCES.length][0]; } }
   else if (d.dres) toggleReserve(d.dres);
+  if ((d.pk || d.ap) && !B.space) openingShot(mobile(0), bodyOf(B.bw)); /* A1 gap 1 (graphics): the opening shot again from where the approach put us */
   B.deployShown = null; buildBar(); return true;
 }
 if (typeof window !== 'undefined') window.__BAT = () => B;

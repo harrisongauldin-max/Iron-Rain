@@ -20,7 +20,7 @@ import { disabled, mainAmmo, needsService, groupList, defaultRally, worldUnderAt
 import { generate, HI } from './planetgen.js';
 import { MAPS } from './planetwar.js';
 import { AU } from './solar.js';
-import { FOV, SE, CE, ELEV, AZ, setView, camDist, camOffset, screenAng, toWorld, projectTo, onScr, footprint } from './cam.js';
+import { FOV, FOV0, setFov, SE, CE, ELEV, AZ, setView, camDist, camOffset, screenAng, toWorld, projectTo, onScr, footprint } from './cam.js';
 export { toWorld, project } from './cam.js';
 
 let renderer, scene, camera, composer, bloomPass, ov, ctx, DPR = 1, ODPR = 1; // composer: the post-processing RenderPipeline; bloomPass: its bloom node
@@ -1146,12 +1146,23 @@ function punchTick(z, px) {
 function flipPulse(s) { const R = Math.max(s.r * 1.3, vrOf(s) * 1.6), c = parseInt((S.teamc[s.team] || { light: '#ffffff' }).light.slice(1), 16); PUNCH.pulses.push({ x: s.x, y: s.y, vx: s.vx || 0, vy: s.vy || 0, r: R, life: 1.1, max: 1.1, col: c, kind: 'ring' }); PUNCH.pulses.push({ x: s.x, y: s.y, vx: s.vx || 0, vy: s.vy || 0, r: R * .6, life: .5, max: .5, col: 0xffffff, kind: 'ring' }); }
 // the graphics menu's switches for the effects (entries belong to the campaign chat's menu; the flags are read here)
 const GXF = () => { const g = S.gx || {}; return { weather: g.weather !== false, dust: g.dust !== false, dirt: g.dirt !== false, cine: !!g.cine, shake: g.shake !== false }; };
+// the lens (A1 gap 1): while the camera follows the opening shot's point (input.js openingShot, `shot.fov`), the field
+// of view eases to its long lens; when the follow ends it eases home to FOV0 over about a second, and the map always
+// uses FOV0. cam.js's projection and the renderer's camera read the same value, so the overlay stays in register.
+let lensT = 0;
+function lensTick() {
+  const now = performance.now() / 1000, dt = Math.min(.1, now - (lensT || now)); lensT = now;
+  const want = S.follow && S.follow.shot ? S.follow.shot.fov : FOV0;
+  if (Math.abs(want - FOV) < .01) { if (want !== FOV) setFov(want); return; }
+  setFov(FOV + (want - FOV) * (1 - Math.exp(-4 * dt)));
+}
 function sceneFrame() {
   shipsG.visible = true; rocksG.visible = true;
   if (composer && composer.dirtU) { const f = GXF(); composer.dirtU.value = !f.dirt ? 0 : f.cine ? 1.6 : .9; }
+  lensTick(); // the opening shot's long lens, and the way back from it
   const c = S.cam, z = c.z, px = 1 / z, d = camDist();
   O.x = c.x; O.y = c.y; worldLight(c.x, c.y);
-  camera.aspect = S.W / S.H; camera.near = d * .04; camera.far = d * 30; camera.position.set(...camOffset(d));
+  camera.aspect = S.W / S.H; camera.fov = FOV; camera.near = d * .04; camera.far = d * 30; camera.position.set(...camOffset(d));
   camera.lookAt(0, 0, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   // sky parallax, as before
   const u = bgMesh.material.uniforms; u.res.value.set(S.W, S.H); SH.res.value.set(S.W, S.H); SH.time.value = performance.now() / 1000;
@@ -1185,11 +1196,12 @@ function sceneFrame() {
   // orbits and the Belt, only the arcs near the screen
   const fpz = footprint(); let reach = 0; for (const [wx, wy] of fpz) reach = Math.max(reach, hyp(wx - c.x, wy - c.y)); reach *= 1.15;
   for (const L of orbitL) L.n = 0;
+  if (ELEV > .12) { // seen almost edge-on (the opening shot) an orbit is a line through the world: none drawn
   if (z < .002) for (let i = 0; i <= 6; i++) ring(orbitL[2], 0, 0, (2.15 + i * .2) * 4e6, reach);
   for (const b of BODIES) {
     if (b.kind === 'planet') ring(orbitL[0], 0, 0, hyp(b.x, b.y), reach);
     else if (b.orbitR) { const p = BODIES[b.parent] || { x: 0, y: 0 }; ring(orbitL[1], p.x, p.y, b.orbitR, reach); }
-  }
+  } }
   for (const L of orbitL) flushOrbit(L);
 
   // rocks
@@ -1333,6 +1345,7 @@ function drawMeter() { // F9: frame time, draw calls and the preset, top right u
 // L.pos[id] = {x, y, r} in map units; L.orbits = [[cx, cy, R, kind]]; L.overlay(G, label, projectTo) draws the UI marks
 export const overlayAPI = { label, projectTo, reserve: (x, y, w, h) => { for (let yy = y; yy < y + h; yy += 12) rects.push({ x: x + w / 2, y: yy, w }); }, get ctx() { return ctx; } };
 function renderOrrery(L) {
+  if (FOV !== FOV0) { setFov(FOV0); camera.fov = FOV0; lensT = 0; } // the map: the normal lens, at once
   const c = S.cam, z = c.z, d = camDist();
   O.x = c.x; O.y = c.y;
   camera.aspect = S.W / S.H; camera.near = d * .04; camera.far = d * 40; camera.position.set(0, d * SE, d * CE); camera.lookAt(0, 0, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
@@ -1780,7 +1793,9 @@ function drawOverlay(z, px, icons) {
   const near = (X, Y) => hyp(X - sunX, Y - sunY) < 42;
   for (const b of BODIES) if (b.kind !== 'star') { projectTo(Q, b.x, b.y); if (near(Q.x, Q.y)) crowd++; }
   const clustered = crowd >= 3;
+  const shot = !!(S.follow && S.follow.shot); // the opening shot looks along the plane: far worlds down the line of sight get no label
   for (const b of order) {
+    if (shot && hyp(b.x - S.cam.x, b.y - S.cam.y) > 1e6) continue;
     projectTo(Q, b.x, b.y); if (!Q.ok) continue; const X = Q.x, Y = Q.y, rs = b.r * Q.k;
     if (clustered && b.kind !== 'star' && near(X, Y)) { const w0 = S.worlds && S.worlds[b.id]; if (w0 && worldUnderAttack(b.id)) { g.screen(); g.circle(X, Y, 6).stroke({ width: 1.5, color: 0xff4b3e, alpha: .5 + .5 * pulse }); } continue; }
     if (X < -rs - 60 || Y < -rs - 60 || X > S.W + rs + 60 || Y > S.H + rs + 60) continue;
@@ -1961,7 +1976,7 @@ function drawOverlay(z, px, icons) {
     }
   }
   g.ground();
-  if (S.battleOverlay) { S.battleOverlay(g, label, z, px); g.ground(); }
+  if (S.battleOverlay && !(S.follow && S.follow.shot)) { S.battleOverlay(g, label, z, px); g.ground(); } // the opening shot looks along the plane, where zones and corridors are lines: left out until the follow ends
   for (const m of S.markers) { const k = m.life / .7; g.circle(m.x, m.y, (1 - k) * 30 * px + 8 * px).stroke({ width: 2 * px, color: m.col, alpha: Math.max(0, k) }); }
   if (S.nmode) { const [wx, wy] = toWorld(S.mouse.x, S.mouse.y); g.circle(wx, wy, 650).fill({ color: 0xff3c28, alpha: .06 }); g.dashed(wx, wy, 650, 30, 25); g.stroke({ width: 2 * px, color: 0xff5040, alpha: .8 }); }
   if (S.tmode) for (const s of S.tmode.ships || []) if (!s.dead && s.h && s.h[S.tmode.kind === 'pods' ? 'boarder' : 'starshell'] > 0) { g.dashed(s.x, s.y, 15000, 900, 700); g.stroke({ width: 1.2 * px, color: 0xffb070, alpha: .35 }); } /* how far the carriers can send them */
@@ -2066,7 +2081,7 @@ function drawScreen() {
     g.poly([ex + Math.cos(a) * 14, ey + Math.sin(a) * 14, ex + Math.cos(a + 2.5) * 10, ey + Math.sin(a + 2.5) * 10, ex + Math.cos(a - 2.5) * 10, ey + Math.sin(a - 2.5) * 10]).fill({ color: col, alpha: .6 + .4 * Math.sin(S.time * 8) });
     label(txt, ex - Math.cos(a) * 30, ey - Math.sin(a) * 22 - 6, col, false, true);
   }
-  if (S.follow && !S.follow.dead) label(`FOLLOWING · ${(S.follow.title || S.follow.def.name).toUpperCase()} · middle-drag to orbit · . to release`, S.W / 2, 96, 0x9be8a8, false, false);
+  if (S.follow && !S.follow.dead && !S.follow.shot) label(`FOLLOWING · ${(S.follow.title || S.follow.def.name).toUpperCase()} · middle-drag to orbit · . to release`, S.W / 2, 96, 0x9be8a8, false, false);
   else if (S.director && S.mode === 'battle') label(S.dirShot ? 'DIRECTOR · ' + S.dirShot.what : 'DIRECTOR ON', S.W / 2, 96, 0xe8c87e, false, false);
   const txt = S.amode ? 'ATTACK-MOVE' : S.nmode ? '☢ NUCLEAR TARGET' : S.tmode ? (S.tmode.kind === 'pods' ? '▼ ASSAULT PODS · CLICK AN ENEMY CAPITAL SHIP' : '⬡ STARSHELLS · CLICK AN ENEMY CAPITAL SHIP') : '';
   if (txt) { ctx.globalAlpha = 1; ctx.font = 'bold 12px ' + MONO; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = S.nmode ? '#fff' : S.tmode ? '#ffb070' : '#ff4b3e'; ctx.fillText(txt, m.x + 14, m.y - 6); }
