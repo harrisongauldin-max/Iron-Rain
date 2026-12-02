@@ -611,7 +611,8 @@ function think(s, dt) {
     }
     case 'form': return formThink(s, o.g, dt);
     case 'amove': {
-      if (s.thinkT <= 0) { s.thinkT = .5; if (!s.engage || s.engage.dead || dist(s, s.engage) > acq(s) * 1.45 || (!s.def.fighter && dist(s, s.engage) > mainReach(s))) s.engage = (s.type === 'hauler' || s.type === 'tender' || s.type === 'scout') ? null : packTarget(s, o) || nearestEnemy(s, s.x, s.y, acq(s), s.def.fighter); }
+      if (s.thinkT <= 0) { s.thinkT = .5; const al = s.allot && !s.allot.dead && !s.allot.surrendered && dist(s, s.allot) < acq(s) * 1.45 ? s.allot : null; /* U8: her captain's allotted target (enemyai.js captains) */
+        if (al) s.engage = al; else if (!s.engage || s.engage.dead || dist(s, s.engage) > acq(s) * 1.45 || (!s.def.fighter && dist(s, s.engage) > mainReach(s))) s.engage = (s.type === 'hauler' || s.type === 'tender' || s.type === 'scout') ? null : packTarget(s, o) || nearestEnemy(s, s.x, s.y, acq(s), s.def.fighter); }
       if (s.engage) return combat(s, s.engage, dt);
       const d = hyp(o.x - s.x, o.y - s.y);
       if (d < 60 + s.r && hyp(s.vx, s.vy) < 25) orderDone(s, o, o.x, o.y);

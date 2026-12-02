@@ -317,18 +317,18 @@ export function tick() {
 // at most) until three of them are ready (four on Hard), then all loose together, so her point defence meets twenty-odd
 // missiles at once instead of eight at a time. The AI thinks once a second, so a held launcher is kept a little over a
 // second from firing each time it thinks
-function salvos(mw, alloc, diff) {
+function salvos(mw, alloc, diff, Q = P) {
   const by = new Map();
   for (const s of mw) { const t = alloc.get(s); if (!t || !live(t) || s.cold) continue; const d = hyp(t.x - s.x, t.y - s.y);
     for (const w of s.weapons) { const D = w.def; if (D.kind !== 'missile' || D.nuke || D.manual || D.emp || w.ammo <= 0 || d > D.range * .95 || (D.breach && !bigHull(t))) continue;
       if (!by.has(t)) by.set(t, []); by.get(t).push(w); } }
-  for (const w of P.held || []) if (![...by.values()].some(L => L.includes(w))) w.holdT = 0; // a launcher no longer on a shared target is let go
-  P.held = [];
+  for (const w of Q.held || []) if (![...by.values()].some(L => L.includes(w))) w.holdT = 0; // a launcher no longer on a shared target is let go
+  Q.held = [];
   for (const [t, L] of by) {
     if (L.length < 2) { for (const w of L) w.holdT = 0; continue; }
     const ready = L.filter(w => w.cd <= 1.2 && !(w.salvo > 0)), k = Math.min(L.length, diff >= 2 ? 4 : 3), first = Math.min(...L.map(w => w.holdT || Infinity));
     if (ready.length >= k || S.time - first > 6) { for (const w of L) if (w.holdT) { w.cd = 0; w.holdT = 0; } continue; } // loose
-    for (const w of ready) { if (!w.holdT) w.holdT = S.time; w.cd = Math.max(w.cd, 1.15); P.held.push(w); }
+    for (const w of ready) { if (!w.holdT) w.holdT = S.time; w.cd = Math.max(w.cd, 1.15); Q.held.push(w); }
   }
 }
 // abilities for a reason, not at random: each commander's group looks at what is happening around its flagship
@@ -393,6 +393,23 @@ function orbitAI(mine, D, b, defending) {
 }
 // allied hulls on the player's team: the battle AI fights them as a steady ally would. They close on the nearest enemy
 // the player's side can see, board what they can, pull their cripples back, and hold orbit beside a defending player
+// U8: the player's captains. A ship of ours that the player has sent forward (Advance, attack-move) or left where she is,
+// without a target of her own, picks what to shoot the way the enemy's captains do: what her guns can hurt through its
+// plate, value for the effort, no more fire on a ship than kills her (allocate), and the missile racks of ships on a
+// shared target loose together (salvos). An order to attack a ship, a group's stance or a manoeuvre is the player's, and
+// is left alone. Without this the enemy's line put every gun where it mattered while ours each shot the nearest, and an
+// even fleet fight was a wipe (tests/mirror.py)
+const CAPT = { held: [] };
+export function captains() {
+  const mw = S.ships.filter(s => s.team === 0 && warship(s) && !s.broken && !s.ally && !s.cold && (s.order.type === 'amove' || (s.order.type === 'idle' && !s.group)));
+  for (const s of S.ships) if (s.team === 0 && s.allot && !mw.includes(s)) s.allot = null;
+  if (!mw.length) return;
+  const seen = S.ships.filter(f => f.team === 1 && live(f) && !f.def.static && !f.def.fighter && !f.def.shell && (!f.vis || f.vis[0]));
+  const alloc = seen.length ? allocate(mw, seen, DOC.steady, 1, 'steady', 1) : new Map();
+  for (const s of mw) { const t = alloc.get(s) || null; s.allot = t;
+    if (s.order.type === 'idle') s.engage = t && hyp(t.x - s.x, t.y - s.y) < effOf(s) * 1.1 ? t : null; } // holding: the guns take her allotted ship when it is in reach, and she keeps her place
+  salvos(mw, alloc, 1, CAPT);
+}
 export function allyTick() {
   if (!P) return;
   const L = S.ships.filter(s => s.ally && s.team === 0 && live(s) && !s.def.static); if (!L.length) return;

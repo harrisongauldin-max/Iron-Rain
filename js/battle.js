@@ -84,7 +84,7 @@ export function fightBattle(cf) {
     // the battle opens paused, so the player can read the field and give orders before the first shot
     // an AI fleet that was intercepted makes for the far side of the line; an AI interceptor goes for it
     TC.setup(); MO.setup(bw, B.attTeam); if (cf.parley) { const pi = cf.att === me ? 0 : 1, P = cf.parley, L = P.why || [null, null]; MO.parley([P.mor[pi], P.mor[1 - pi]], [L[pi], L[1 - pi]]); } /* what the parley left each side */ if (!space && defTeam === 1 && (MO.M.doc === 'patient' || MO.M.doc === 'cunning')) placePickets(mobile(1), 1); /* a careful commander throws out pickets */ EA.reset({ world: space && defTeam === 1 ? '@exit' : bw, defending: !space && defTeam === 1, allyAtt: defTeam === 1, diff: C.difficulty ?? 1 }); keysOnce();
-    S.fireLong = [false, null]; /* we hold to effective range until told otherwise; the enemy's doctrine decides for it */
+    S.fireLong = [true, null]; /* U8: our guns open at their full reach, as the enemy's do unless its doctrine is patient or dark (holding to effective range while the enemy fired long lost the even fight: tests/mirror.py); O holds them; the enemy's doctrine decides for it */
     S.stepCap = 16; S.mode = 'battle'; S.aiHook = battleAI; S.gameState = 'play'; S.paused = true; S.speed = 1; S.aiNukeT = 30; B.deploy = true;
     document.body.classList.add('battle', 'paused');
     buildUI(); buildBar();
@@ -92,7 +92,7 @@ export function fightBattle(cf) {
 }
 
 // the enemy's plan lives in enemyai.js; how crews hold or break, in morale.js
-const battleAI = () => { if (B) { EA.tick(); EA.allyTick(); } };
+const battleAI = () => { if (B) { EA.tick(); EA.allyTick(); EA.captains(); } }; // U8: our captains pick their targets as the enemy's do
 
 const armedOnField = t => S.ships.some(s => s.team === t && !s.dead && !s.def.static && !s.surrendered && !s.derelict && s.type !== 'hauler' && !s.convoy && !s.def.dropship);
 const armed = t => armedOnField(t) || (B && B.res.some(r => r.team === t && !r.done));
