@@ -12,6 +12,7 @@ import { planetMapMaterial, surfaceOf, seatDir } from './render.js';
 import { generate } from './planetgen.js';
 import { mapPieceGeo, mapPieceMaterial } from './groundmodels.js';
 import { FACTIONS } from './data.js';
+import { globeShield } from './shieldfx.js'; // S-GFX: a city shield's disc on the globe
 
 const PI = Math.PI, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const FK = { rep: 'rising', soc: 'core', rim: 'rim' }; // the campaign's blocs to the factions' colours
@@ -23,7 +24,7 @@ const pct = v => Math.round(v * 100) + '%';
 const KIND = { capital: 'Capital', city: 'Great city', port: 'Port', towns: 'Towns', forts: 'Hill forts' };
 const TER = { alpine: 'alpine', temperate: 'temperate', desert: 'desert', highland: 'highland', jungle: 'jungle' };
 // piece sizes on a globe of radius 1
-const SZ = { capital: .062, city: .056, port: .048, towns: .042, forts: .046, army: .07, landing: .045, siege: .04, battle: .05 };
+const SZ = { capital: .062, city: .056, port: .048, towns: .042, forts: .046, army: .07, landing: .045, siege: .04, battle: .05, shield: .04 };
 
 let V = null;
 export const _view = () => V; // for the test harness
@@ -180,7 +181,9 @@ function buildScene() {
   for (const [a, b] of M.sea) sc.add(line(arc(seat(P(a)), seat(P(b)), .015, 96), 0x6aa8ff, .35));
   // the settlements
   V.towns = M.provs.map(p => { const m = piece(p.kind, null, SZ[p.kind] || .045); place(m, seat(p)); sc.add(m); return m; });
-  V.armyM = new Map(); V.markM = new Map(); V.orderL = [];
+  // the city shields: a disc 3.8° round each settlement that has a generator (160 km on Mercury), lit as the war says
+  V.shD = M.provs.map(p => { if (!V.war.provs[p.id].sh) return null; let d = null; try { d = globeShield(seat(p), 3.8); d.setOn(false); sc.add(d.mesh); } catch (e) { d = null; } return d; });
+  V.armyM = new Map(); V.markM = new Map(); V.genM = new Map(); V.orderL = [];
 }
 // set owners, armies, markers and order lines from the war's state
 function sync() {
@@ -188,6 +191,13 @@ function sync() {
   M.provs.forEach((p, i) => { const own = war.provs[p.id].own, f = side[own];
     V.pm.setOwner(i, f ? FACTIONS[f].col.main : null);
     const t = V.towns[i]; if (t.userData.faction !== f) { const m = piece(p.kind, f, SZ[p.kind] || .045); m.position.copy(t.position); m.quaternion.copy(t.quaternion); V.scene.remove(t); V.scene.add(m); V.towns[i] = m; } });
+  // the city shields that stand, in their holder's colours
+  M.provs.forEach((p, i) => { const d = V.shD && V.shD[i]; if (!d) return; const own = war.provs[p.id].own, on = PW.coverOf(war, own, p.id) === 'city'; d.setOn(on); if (on) d.setFaction(side[own] || 'core'); });
+  // field generators set up: a shield piece beside the army it covers
+  const gw = new Set(); for (const sd of ['att', 'def']) for (const p of M.provs) if (PW.coverOf(war, sd, p.id) === 'field' || war.armies.some(a => a.side === sd && a.prov === p.id && a.gens > 0)) gw.add(sd + ':' + p.id);
+  for (const [k, m] of V.genM) if (!gw.has(k)) { V.scene.remove(m); V.genM.delete(k); }
+  for (const k of gw) { const [sd, prov] = k.split(':'), up = PW.coverOf(war, sd, prov) === 'field'; let m = V.genM.get(k); if (!m) { m = piece('shield', side[sd], SZ.shield); V.scene.add(m); V.genM.set(k, m); }
+    const f = frameAt(armyPos(sd, prov)); place(m, f.n, f.nn.clone().multiplyScalar(-.05)); m.visible = true; m.userData.up = up; }
   // army stacks: one per side per province
   const want = new Map();
   for (const a of war.armies) if (a.men > 0) { const k = a.side + ':' + a.prov; want.set(k, (want.get(k) || 0) + a.men); }
@@ -295,6 +305,7 @@ function planList() {
   const plan = [...V.plan].filter(([, n]) => n > 0).map(([prov, troops]) => ({ prov, troops, cmdrs: [] })); if (!plan.length) return plan;
   const big = plan.reduce((b, x) => x.troops > b.troops ? x : b);
   for (const c of V.spec.cmdrs || []) (plan.find(x => x.prov === V.planC.get(c.id)) || big).cmdrs.push(c);
+  if (V.spec.gens) big.gens = V.spec.gens; // the fleet's field generators come down with the biggest landing (as camp.js withGens)
   return plan;
 }
 function drop() {
@@ -355,7 +366,8 @@ function stats() {
     <div><i>People held by the Rain</i><b>${pct(pop)}</b></div>`;
 }
 function provLine(p) { const pr = V.war.provs[p.id], bits = [KIND[p.kind] || p.kind, TER[p.terrain] || p.terrain];
-  if (pr.walls) bits.push(`walls ${pr.walls}${pr.breach ? ` (breached ${pct(pr.breach)})` : ''}`); if (pr.gun) bits.push(`guns ${pr.gun}`); if (pr.shield) bits.push('shield'); return bits.join(' · '); }
+  if (pr.walls) bits.push(`walls ${pr.walls}${pr.breach ? ` (breached ${pct(pr.breach)})` : ''}`); if (pr.gun) bits.push(`guns ${pr.gun}`);
+  if (pr.sh) bits.push(pr.sh.down ? 'shield wrecked' : PW.coverOf(V.war, pr.own, p.id) === 'city' ? 'city shield' : 'shield dark'); return bits.join(' · '); }
 function info() {
   const el = V.root.querySelector('#pwInfo'), id = V.hover >= 0 ? V.hover : V.selP; if (id < 0) { el.classList.add('hide'); return; }
   const p = V.M.provs[id], w = V.war, pr = w.provs[p.id], men = sd => w.armies.reduce((s, a) => s + (a.side === sd && a.prov === p.id ? a.men : 0), 0);
@@ -365,7 +377,17 @@ function info() {
     <div>Held by <b style="color:${colOf(pr.own === 'att' ? V.spec.by : V.spec.def)}">${own}</b> · ${pct(p.pop)} of the people</div>
     <div>Legions <b>${n0(men('att'))}</b> · garrison <b>${n0(men('def'))}</b></div>
     ${pr.siege && men('att') ? `<div class="gold">Besieged, week ${pr.siege}</div>` : ''}
-    ${toll ? `<div class="dim">A landing here loses about ${pct(toll)} in the sky.</div>` : ''}`;
+    ${toll ? `<div class="dim">A landing here loses about ${pct(toll)} in the sky.</div>` : ''}
+    ${shieldInfo(p)}`;
+}
+// what the shields mean in a province: no Rain inside a city shield, the fire from orbit on armies in the open, the
+// field generators standing there (claude/shields.md)
+function shieldInfo(p) {
+  const w = V.war, pr = w.provs[p.id], ob = PW.orbitBy(w), out = [], who = sd => sd === 'att' ? 'the legions' : 'the garrison';
+  if (PW.coverOf(w, pr.own, p.id) === 'city') out.push(pr.own === 'def' ? '<span class="gold">Under its city shield:</span> a Rain comes down outside it and attacks the next week; no fire from orbit.' : '<span class="gold">Under the city shield the legions took.</span>');
+  for (const sd of ['att', 'def']) { const n = w.armies.reduce((s, a) => s + (a.side === sd && a.prov === p.id ? a.gens || 0 : 0), 0); if (n) out.push(`${n} field generator${n > 1 ? 's' : ''} with ${who(sd)}${PW.coverOf(w, sd, p.id) === 'field' ? ', set up' : w.dark && w.dark[sd] ? ', dark' : ', packed (set up next week)'}.`); }
+  if (ob) { const foe = ob === 'att' ? 'def' : 'att'; if (w.armies.some(a => a.side === foe && a.prov === p.id && a.men > 0) && !PW.coverOf(w, foe, p.id)) out.push(`<span class="bad">In the open:</span> ${who(foe)} here lose ${pct(PW.SHIELD.fire)} a week to fire from orbit.`); }
+  return out.map(x => `<div class="dim">${x}</div>`).join('');
 }
 function side() {
   const el = V.root.querySelector('#pwSide'), w = V.war;
@@ -380,6 +402,8 @@ function side() {
       <div class="pw-rows">${rows}</div>
       <div>Unassigned: <b>${n0(free)}</b>${free && planned() ? ' <span class="dim">(stays in orbit)</span>' : ''}</div>
       ${cmdrPlan()}
+      ${V.spec.gens ? `<div class="dim">${V.spec.gens} field generator${V.spec.gens > 1 ? 's' : ''} come down with the biggest landing, and cover it from orbital fire from the week after.</div>` : ''}
+      ${V.M.provs.some(p => PW.shieldedAgainst(w, 'att', p.id)) ? `<div class="dim">A Rain on a city under its shield comes down outside it and attacks the next week.</div>` : ''}
       <div class="pw-fc">${!planned() ? '<span class="dim">Assign troops to see the legate\'s reckoning.</span>' : fc && fc.key === planKey() ? `The legate's reckoning: <b class="${fc.win >= .55 ? 'good' : fc.win < .4 ? 'bad' : 'gold'}">${pct(fc.win)}</b> to take ${esc(V.M.name)}, in about ${fc.weeks.toFixed(1)} weeks, losing about ${n0(fc.lost)} troops.` : '<span class="dim">Reckoning…</span>'}</div>
       <div class="pw-bb"><button class="btn" data-p="legate">Legate's plan</button><button class="btn" data-p="clear" ${planned() ? '' : 'disabled'}>Clear</button><button class="btn go" data-p="drop" ${planned() ? '' : 'disabled'}>Drop the Rain ▸</button></div>`;
     return;
@@ -467,6 +491,7 @@ function frame(t) {
   if (V.fcT > 0) { V.fcT -= dt; if (V.fcT <= 0) forecastNow(); }
   for (const m of V.armyM.values()) { const u = m.userData; if (u.t < 1 && u.from) { u.t = Math.min(1, u.t + dt / .9); const s = u.t * u.t * (3 - 2 * u.t); place(m, u.from.clone().lerp(u.home, s)); } }
   const pulse = 1 + .12 * Math.sin(t / 220); for (const m of V.markM.values()) m.scale.setScalar(SZ[m.userData.kind] * pulse);
+  for (const d of V.shD || []) if (d) d.tick(t / 1000); for (const m of V.genM.values()) m.scale.setScalar(SZ.shield * (m.userData.up ? 1 : .6)); // a packed generator shows small
   if (V.ready) V.R.render(V.scene, V.camera);
   labels();
 }

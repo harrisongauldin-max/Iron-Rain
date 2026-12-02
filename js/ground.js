@@ -149,6 +149,9 @@ function buildMap(spec) {
   const sites = [];
   const RING = [[0, 0], [-PI / 2 - .55, .55], [-PI / 2 + .55, .55], [PI, .5], [0, .5]]; // the heart, the two gates on the plain, the flanks
   RING.forEach(([a, rr], q) => { const a1 = a + (r() - .5) * .25; sites.push({ id: q, name: B.sites[q] || ('Site ' + 'ABCDE'[q]), x: city.x + Math.cos(a1) * city.r * rr, y: city.y + Math.sin(a1) * city.r * rr * .85, r: SITE_R, v: -1, own: 1, hold: 0 }); });
+  // a city under its shield: one of the places to take is the shield generator (claude/shields.md): the site already
+  // named for it, else the west flank's
+  if (spec.site && spec.site.gen) { const g = sites.find(s => /shield/i.test(s.name)) || sites[3]; g.gen = true; if (!/shield/i.test(g.name)) g.name = 'the Shield Generator'; }
   for (const s of sites) { // clear a square round each site
     for (let j = 0; j < NH; j++) for (let i = 0; i < NH; i++) { const x = (i + .5) * CH, y = (j + .5) * CH; if (hyp(x - s.x, y - s.y) < SITE_R * .75) { urban[j * NH + i] = 0; cover[j * NH + i] = .2; } }
   }
@@ -407,6 +410,7 @@ export function setup(spec, opts = {}) {
   cAcc = 0; aiAcc = [0, 0]; mAcc = 0; // each battle starts its clocks from zero
   G.map = buildMap(spec); buildNav(); G.bombs = [];
   deployDefender(spec); G.def0 = strengthOf(1); G.att0 = spec.att.total || 0; // the strength each side starts with (result() counts what is left against it)
+  if (spec.shield && spec.shield.field && !spec.shield.gen) { const c = G.map.city; spec.shield.gen = spec.shield.field === 'def' ? { x: c.x, y: c.y } : { x: clamp(c.x, 1200, MAP - 1200), y: clamp(c.y - c.r - 1500, 700, MAP * .55) }; } // a field generator's dome over the garrison's city or the legions' camp
   return G;
 }
 // the attacker's units, built but not yet on the ground: they fall at the drop zones when the Rain begins
@@ -996,7 +1000,8 @@ function objectives(dt) {
     if (a > 0 && a >= d * 2) s.v = Math.min(1, s.v + dt / clamp(60 - (a - d) / 200, 20, 60) * (d ? .6 : 1));
     else if (d > 0 && d >= a * 2) s.v = Math.max(-1, s.v - dt / 40 * (a ? .6 : 1));
     const own = s.v >= 1 ? 0 : s.v <= -1 ? 1 : s.own;
-    if (own !== s.own) { s.own = own; log(own === 0 ? `The legions take ${s.name}.` : `The garrison retakes ${s.name}.`, (own === G.human) ? 'good' : 'bad'); }
+    if (own !== s.own) { s.own = own; log(own === 0 ? `The legions take ${s.name}.` : `The garrison retakes ${s.name}.`, (own === G.human) ? 'good' : 'bad');
+      if (s.gen && own === 0 && !G.genTaken) { G.genTaken = G.t; log(`The shield generator is wrecked: ${G.map.B.city}'s shield is down for the rest of the war.`, 'gold'); } } // held once is enough
   }
   const held = G.map.sites.filter(s => s.own === 0).length;
   if (held >= NEED()) { G.holdT += dt; } else G.holdT = 0;
@@ -1023,7 +1028,7 @@ export function result() {
   const won = G.over ? G.over.win === 0 : false;
   const airLeft = (t, ty) => G.units.reduce((a, u) => a + (u.team === t && u.T.air && (!ty || u.type === ty) && !u.gone ? u.men : 0), 0) + (G.airQ || []).reduce((a, q) => a + (q.team === t && (!ty || q.type === ty) ? q.men : 0), 0); // and the squadrons not yet come
   return { won, why: G.over ? G.over.why : '', t: G.t, air: [airLeft(0), airLeft(1)], air0: G.air0 || [0, 0], rip: [airLeft(0, 'ripwing'), airLeft(1, 'ripwing')], rip0: G.rip0 || [0, 0], /* the campaign takes the fleet's lost ripWings off its hangars */ att0: G.att0, def0: G.def0, attLeft: Math.round(left(0)), defLeft: Math.round(left(1)), sky: Math.round(G.skyLost || 0), killed: [Math.round(G.stats[0].killed), Math.round(G.stats[1].killed)],
-    storks: G.storksDone && G.units.some(u => u.wave === 1), leaderLost: G.leaderLost.slice(), city: G.map.B.city, sites: G.map.sites.map(s => ({ name: s.name, own: s.own })) };
+    storks: G.storksDone && G.units.some(u => u.wave === 1), leaderLost: G.leaderLost.slice(), city: G.map.B.city, sites: G.map.sites.map(s => ({ name: s.name, own: s.own, gen: !!s.gen })), genTaken: G.genTaken != null };
 }
 export function log(msg, cls) { G.feed.unshift({ t: G.t, msg, cls: cls || '' }); if (G.feed.length > 40) G.feed.pop(); }
 
@@ -1088,7 +1093,7 @@ function defend(mine, foes) {
     else { const s = sites.slice().sort((a, b) => hyp(a.x - u.post.x, a.y - u.post.y) - hyp(b.x - u.post.x, b.y - u.post.y))[0]; u.role = 'site'; u.site = s.id; u.post.site0 = s.id; } }
   const reserve = mine.filter(u => u.role === 'reserve');
   // the picture: enemy worth near each site, our worth there, and the beachheads
-  const P = sites.map(s => { const en = within(foes, s.x, s.y, 1300), ours = mine.filter(u => u.role === 'site' && u.site === s.id); return { s, threat: strOf(en), en, ours, held: strOf(ours) }; });
+  const P = sites.map(s => { const en = within(foes, s.x, s.y, 1300), ours = mine.filter(u => u.role === 'site' && u.site === s.id); return { s, threat: strOf(en) * (s.gen && G.genTaken == null ? 1.4 : 1), en, ours, held: strOf(ours) }; }); // the shield generator is guarded closest
   const urgent = P.filter(p => p.s.own === 0 || p.threat > p.held * 1.1).sort((a, b) => (b.s.own === 0) - (a.s.own === 0) || b.threat - a.threat)[0];
   // before the Storks: is there a beachhead the reserve can crush?
   let sally = null;
@@ -1206,7 +1211,7 @@ function attack(mine, foes) {
   // the objective: the nearest site still theirs; once two are ours, stand between them and keep them
   // the objective: the site still theirs that is cheapest to take, its distance and the garrison standing on it both
   // counted (a lightly held site a little farther off before a strong one close by), held to for a minute once chosen
-  const costOf = s => hyp(s.x - A.x, s.y - A.y) + strOf(within(foes, s.x, s.y, 700)) * .55;
+  const costOf = s => (hyp(s.x - A.x, s.y - A.y) + strOf(within(foes, s.x, s.y, 700)) * .55) * (s.gen && G.genTaken == null ? .6 : 1); // a standing shield generator first: once held it is wrecked
   const open = sites.filter(s => s.own === 1 || s.v < 1);
   let tgt = open.sort((p, q) => costOf(p) - costOf(q))[0] || sites[0];
   const was = open.find(s => s.id === A.tgt);

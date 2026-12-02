@@ -113,8 +113,8 @@ function fight(war, prov, rnd) {
   const pa = power(war, 'att', prov, ma) / (landingAt(war, prov) ? LANDING : 1), pd = power(war, 'def', prov, md);
   const p = oddsOf(pa, pd), won = rnd() < p ? 'att' : 'def', pw = won === 'att' ? pa : pd, pl = won === 'att' ? pd : pa;
   const lw = clamp(FIT.lossW * pl / pw * (.8 + rnd() * .4), .03, .6), ll = clamp(FIT.lossL * (.8 + rnd() * .4) + .1 * pl / pw, .3, .95);
-  // a city's generator: in a lost assault on a shielded city, the side coming to take it reached the generator about half
-  // as often as it had of winning (SHIELD.genFall; tests/planet_fit.mjs checks it against the field)
+  // a city's generator: in a lost assault on a shielded city, the side coming to take it held the generator at some point
+  // SHIELD.genFall × its odds of the time (fitted against the field in tests/planet_fit.mjs)
   const pr = war.provs[prov], taker = other(pr.own), genHit = coverOf(war, pr.own, prov) === 'city' && rnd() < SHIELD.genFall * (taker === 'att' ? p : 1 - p);
   return outcome(war, prov, won, won === 'att' ? lw : ll, won === 'def' ? lw : ll, p, 'auto', genHit, rnd);
 }
@@ -165,7 +165,7 @@ function take(war, prov, side) { const pr = war.provs[prov]; if (pr.own === side
 // war.orbit holds, else nobody), which levels of the world's Shield Array are lit (war.shieldLit; the dark levels are
 // the least important cities'), and whether a side's field generators are dark for want of He-3 (war.dark[side]).
 // It reads gensUp (what it pays for) and gensHeld (what goes home after the war).
-export const SHIELD = { fire: .08, support: 1.2, capture: .4, genFall: .5 };
+export const SHIELD = { fire: .08, support: 1.2, capture: .4, genFall: .15 }; // genFall: fitted 2 Dec on 84 fought battles (tests/planet_fit.mjs run --gen 1): the taker held the generator in 2 of 33 it lost
 const SH_RANK = { capital: 1, city: 2, port: 3 }; // the Shield Array level that covers each kind of settlement
 const cityShieldAt = (p, L) => (SH_RANK[p.kind] || 9) <= L;
 export const orbitBy = war => war.orbitBy !== undefined ? war.orbitBy : war.orbit === false ? null : 'att';
@@ -212,7 +212,11 @@ export function battleSpec(war, prov) {
   const f = side => side === 'att' ? war.by : war.def, am = men(foe), shells = foe === 'att' ? Math.round(am * SHELLS) : 0; // the Rain's legions bring their starShells, as in a Rain
   return { world: war.world, mode: landing ? 'drop' : 'field', noSky: true, maxT: 1800, fleet: null,
     site: { id: p.id, name: p.name, kind: p.kind, terrain: p.terrain, field: p.field === war.world, gen: coverOf(war, holder, prov) === 'city' }, // gen: the city's shield generator is one of the places to take
-    shield: { city: coverOf(war, holder, prov) === 'city' ? holder : null, field: { [holder]: coverOf(war, holder, prov) === 'field', [foe]: coverOf(war, foe, prov) === 'field' }, orbit: orbitBy(war) }, // for the brief and the looks
+    // the shields over the field, in the battle's own terms (att: the side coming to take it, def: the holder), as
+    // shieldfx.js's groundShields reads them: the holder's city shield, one field generator's dome (the holder's first),
+    // who holds the orbit, and the fire support it gives (×SHIELD.support where the holder has no shield)
+    shield: (() => { const ch = coverOf(war, holder, prov), cf = coverOf(war, foe, prov), ob = orbitBy(war), t = sd => sd === holder ? 'def' : sd === foe ? 'att' : null;
+      return { city: ch === 'city' ? 'def' : null, field: ch === 'field' ? 'def' : cf === 'field' ? 'att' : null, orbit: t(ob), support: ob && !ch ? SHIELD.support : 1 }; })(),
     att: { f: f(foe), leech: am - shells, total: am, shells: Math.round(shells / 6), storks: 0, cmdr: cm(foe), air: null },
     def: { f: f(holder), men: men(holder), garrison: sideMen(war, holder, prov), fort: pr.walls || 0, breach: pr.breach || 0, gun: holder === 'def' ? pr.gun : 0, shield: 0, barracks: 0, morale: 1, cmdr: cm(holder), air: null },
     planet: { prov, holder, foe, odds: oddsAt(war, prov) } };
@@ -540,6 +544,12 @@ function aiPlans(war, side) {
     const dC = distFrom(war, cap);
     plans.push(mine.filter(a => a.prov !== cap && !foeAt(a.prov)).map(a => [a.id, reach(war, a).filter(n => war.provs[n].own === 'def' && !foeAt(n) && dC[n] < dC[a.prov] && !bySea(war.world, a.prov, n)).sort((x, y) => dC[x] - dC[y])[0]]).filter(o => o[1]));
   }
+  // shields (S-AI, the planet half): dig in, the stacks carrying field generators staying where they are set up while the
+  // rest follow the stand-in; and for the legions, go for the shielded cities, every stack in reach of one going in
+  // together (its generator falls with it, or may in the fighting)
+  if (mine.some(a => a.gens > 0)) { const keep = new Set(mine.filter(a => a.gens > 0).map(a => a.id)); plans.push(plans[0].filter(o => !keep.has(o[0]))); }
+  if (side === 'att') { const sh = Object.keys(war.provs).filter(id => war.provs[id].own === 'def' && coverOf(war, 'def', id) === 'city');
+    for (const t of sh) { const go = mine.filter(a => !foeAt(a.prov) && reach(war, a).includes(t) && !bySea(war.world, a.prov, t)); if (go.length) plans.push(go.map(a => [a.id, t])); } }
   // the same plan drawn up twice is played out once
   const seen = new Set(); return plans.filter(p => { const k = JSON.stringify(p); if (seen.has(k)) return false; seen.add(k); return true; });
 }

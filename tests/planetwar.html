@@ -10,7 +10,7 @@
 import * as PMV from '../js/planetwarview.js';
 import * as PW from '../js/planetwar.js';
 const q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
-const spec = { world: q.get('world') || 'mercury', by: 'rep', def: 'soc', troops: num('troops', 8072), garrison: num('garrison', 5720), fort: num('fort', 0), gun: num('gun', 1), shield: num('shield', 0), barracks: num('barracks', 1), loyalty: num('loyalty', 50) };
+const spec = { world: q.get('world') || 'mercury', by: 'rep', def: 'soc', troops: num('troops', 8072), garrison: num('garrison', 5720), fort: num('fort', 0), gun: num('gun', 1), shield: num('shield', 0), gens: num('gens', 0), defGens: num('defgens', 0), barracks: num('barracks', 1), loyalty: num('loyalty', 50) };
 window.__pw = { PMV, PW, V: PMV._view, done: null };
 spec.cmdrs = q.has('cmdr') ? [{ id: 'darrow', name: 'Darrow of Lykos', ar: 1.08, t: ['reaper', 'hunter', 'rain'] }] : [];
 // ?headless fights each province battle with ground.js headless (no ground view): the result comes straight back

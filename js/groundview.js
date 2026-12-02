@@ -187,6 +187,11 @@ function buildScene() {
   V.sites = M.sites.map(s => { const h = heightAt(s.x, s.y); const ring = new THREE.Mesh(new THREE.RingGeometry(s.r - 5, s.r, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -PI / 2; ring.position.set(s.x, h + 1.2, s.y); sc.add(ring);
     const pole = new THREE.Mesh(figureGeo('standard'), staticMaterial({ metalness: .55, roughness: .4 })); pole.position.set(s.x, h, s.y); pole.castShadow = true; sc.add(pole);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(36, 20).translate(18, 0, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x000000 })); flag.position.set(s.x, h + 80, s.y); sc.add(flag); return { ring, flag, s }; });
+  // the city's shield generator, where it is one of the places to take (claude/shields.md): the Model Builder's model in
+  // the garrison's colours beside the site's standard; it goes dark when it falls
+  V.gen = null; V.genDown = false; const gs = M.sites.find(s => s.gen);
+  if (gs) { const gm = new THREE.InstancedMesh(figureGeo('shieldgen'), figureMaterial('shieldgen'), 1), gx = gs.x + 70, gz = gs.y + 40;
+    gm.setMatrixAt(0, new THREE.Matrix4().makeTranslation(gx, heightAt(gx, gz), gz)); gm.setColorAt(0, new THREE.Color(V.colD.main)); gm.castShadow = gm.receiveShadow = true; gm.frustumCulled = false; sc.add(gm); V.gen = gm; }
   // units: one instanced mesh per kind of figure; the figures themselves are built in groundmodels.js
   const geo = {}, cap = {}; for (const k of KINDS) { geo[k] = figureGeo(k); cap[k] = 0; }
   cap.lead = 6;                  // one figure per commander's unit carries the standard
@@ -420,6 +425,7 @@ function rubble(id) {
   V.wmh.setMatrixAt(id * 2, tmpM); V.wmh.instanceMatrix.needsUpdate = true;
 }
 function drawSites() {
+  if (G.genTaken != null && !V.genDown) { V.genDown = true; GFX.setShields({ city: null }); if (V.gen) { V.gen.setColorAt(0, new THREE.Color(.12, .12, .13)); V.gen.instanceColor.needsUpdate = true; } } // the shield comes down
   for (const o of V.sites) { const s = o.s, col = s.own === 0 ? V.colA.main : V.colD.main, contested = s.a > 0 && s.d > 0;
     o.ring.material.color.set(contested ? '#ffffff' : col); o.ring.material.opacity = contested ? .5 + .4 * Math.sin(G.t * 6) : .7; o.flag.material.color.set(col); o.flag.material.emissive.set(col).multiplyScalar(.25); o.flag.rotation.y = Math.sin(G.t * .7 + s.id) * .4; }
 }
@@ -586,8 +592,18 @@ function fieldBrief() {
     <p>A battle of the war for the planet. <b>${men.toLocaleString()}</b> men${sp.att.cmdr ? ` under <b>${esc(sp.att.cmdr)}</b>` : ''} stand formed on the plain below ${esc(G.map.B.city)}; <b>${gar.toLocaleString()}</b>${sp.def.cmdr ? ` under <b>${esc(sp.def.cmdr)}</b>` : ''} hold it. Ten men on the field for every troop on the planet map.</p>
     <p>Every cohort follows <b>the legate's plan</b> until you give it an order; <b>G</b> hands it back. Take ${GR.NEED()} of the ${G.map.sites.length} places in ${esc(G.map.B.city)} and hold them for ${GR.HOLD_WIN} seconds, or break the defenders, before ${mmss(G.maxT)} runs out.</p>
     ${G.map.walls.length ? `<p>${esc(G.map.B.city)} is walled${sp.def.breach ? ', and the siege has already opened stretches of it' : ''}. <b>StarShells</b> and <b>RailRifles</b> can bring more down: select them and right-click the wall.</p>` : ''}
+    ${shieldBrief(sp)}
     ${pl.odds != null ? `<p class="dim">Auto-resolved, this battle would go to the side coming to take it ${Math.round(pl.odds * 100)}% of the time.</p>` : ''}
     <div class="gb-bb"><button class="btn go" data-g="rain" id="gbRain">Begin the battle ▸</button></div>`;
+}
+// the shields over a field battle, in a line or two (spec.shield from planetwar.js battleSpec)
+function shieldBrief(sp) {
+  const sh = sp.shield || {}, out = [], gen = G.map.sites.find(s => s.gen), city = esc(G.map.B.city);
+  const who = sd => sd === 'att' ? (G.human === 0 ? 'your legions' : 'the legions') : (G.human === 1 ? 'your garrison' : 'the garrison'), Who = sd => who(sd)[0].toUpperCase() + who(sd).slice(1);
+  if (sh.city) out.push(`${city} stands under its <b>city shield</b>: no fire comes down through it, so the fleet overhead can't support this assault.${gen ? ` If the legions take <b>${esc(gen.name)}</b>, the shield falls for the rest of the war, even if they lose this battle.` : ''}`);
+  else if (sh.orbit) out.push(`No shield covers ${city}. The fleet holding the orbit fires in support: ${who(sh.orbit)} fight ${Math.round(((sh.support || 1) - 1) * 100)}% stronger for it.`);
+  if (sh.field) out.push(`${Who(sh.field)} stand under a <b>field generator</b>'s dome, safe from the fire from orbit between battles.`);
+  return out.length ? `<p>${out.join(' ')}</p>` : '';
 }
 function showEnd() {
   const r = GR.result(), el = V.root.querySelector('#gbEnd'), won = r.won;
@@ -595,6 +611,7 @@ function showEnd() {
   el.innerHTML = `<div class="kicker">${mmss(r.t)} on the ground</div><h2 class="${won ? 'good' : 'bad'}">${won ? esc(G.map.B.city) + ' is taken' : 'The Rain is thrown back'}</h2><p>${esc(r.why)}</p>
     <div class="gb-stats"><div><i>Lost in the sky</i><b>${r.sky.toLocaleString()}</b></div><div><i>Your legions left</i><b>${r.attLeft.toLocaleString()}</b></div><div><i>Garrison killed</i><b>${r.killed[0].toLocaleString()}</b></div><div><i>Garrison left</i><b>${r.defLeft.toLocaleString()}</b></div></div>
     <p class="dim">${r.sites.map(s => `${esc(s.name)}: ${s.own === 0 ? 'yours' : 'theirs'}`).join(' · ')}</p>
+    ${r.genTaken ? `<p>The shield generator was wrecked: ${esc(G.map.B.city)}'s shield is down for the rest of the war.</p>` : ''}
     ${r.air0 && (r.air0[0] || r.air0[1]) ? `<p class="dim">In the air: you lost ${r.air0[0] - r.air[0]} of ${r.air0[0]} aircraft; the garrison lost ${r.air0[1] - r.air[1]} of ${r.air0[1]}.</p>` : ''}
     <div class="gb-bb"><button class="btn go" data-g="done">${V.spec.planet ? 'Return to the planet map ▸' : 'Return to the campaign ▸'}</button></div>`;
 }
