@@ -113,22 +113,19 @@ export function use(G, k) {
   return true;
 }
 // ---------------------------------------------------------------- U9: our commanders' discretion
-// Each of our commanders may use his group's abilities himself, when their moment comes (the U4 windows), as the
-// enemy's do. Which abilities he may use is his own list (c.auto, kept on his campaign self as camp.abAuto so it lasts
-// from battle to battle); the player turns one on or off by right-clicking its button. By default he braces, locks on,
-// burns and puts all guns on the bridge; the signature move, going cold, the starShells, nukes and the Iron Rain wait
-// for the player (Harrison, 1 Dec). An ability the player orders is never overruled: it goes on cooldown like any other
-export const AUTO_DEF = { brace: true, lock: true, burn: true, bridge: true, sig: false, dark: false, rain: false };
-export const AUTO_OK = ['brace', 'lock', 'burn', 'bridge']; // the ones a commander may be given at all
-const autoOf = c => { if (!c.auto) c.auto = { ...AUTO_DEF, ...((c.camp && c.camp.abAuto) || {}) }; return c.auto; };
-export const isAuto = (c, k) => !!(c && AUTO_OK.includes(k) && autoOf(c)[k]);
-export function setAuto(c, k, on) { if (!c || !AUTO_OK.includes(k)) return; autoOf(c)[k] = !!on; if (c.camp) c.camp.abAuto = { ...c.auto }; }
-// the commanders who lead the ships of a group (the selection or the whole fleet): a right-click sets them all
-export function leadersOf(G) {
-  const out = new Set(); if (G.cmdr) out.add(G.cmdr);
-  for (const s of G.ships) { const c = s.cmdr || (s.group && !s.detached && alive(s.group.flag) && s.group.flag.cmdr); if (c && c.team === 0) out.add(c); }
-  return [...out];
-}
+// The player may hand an ability to his commanders: then each of them uses it for his own group when its moment comes
+// (the U4 windows), as the enemy's commanders do. One switch per ability, for the whole fleet, and every one starts
+// off: the player takes them over by right-clicking an ability's button (decision 29, 2 Dec). Only brace, lock-on,
+// flank burn and all guns on the bridge can be handed over; the signature move, going cold, the starShells, nukes and
+// the Iron Rain always wait for the player. The switches are the player's own setting, kept in the browser from
+// battle to battle (localStorage), not in a save. An ability the player orders is never overruled: it goes on
+// cooldown like any other
+export const AUTO_OK = ['brace', 'lock', 'burn', 'bridge']; // the ones that can be handed over at all
+const AUTO_KEY = 'ironrain.abAuto';
+const autos = () => { if (!S.abAuto) { let v = {}; try { v = JSON.parse(localStorage.getItem(AUTO_KEY) || '{}') || {}; } catch (e) { v = {}; } S.abAuto = {}; for (const k of AUTO_OK) S.abAuto[k] = !!v[k]; } return S.abAuto; };
+export const isAuto = k => AUTO_OK.includes(k) && !!autos()[k];
+export function setAuto(k, on) { if (!AUTO_OK.includes(k)) return; autos()[k] = !!on; try { localStorage.setItem(AUTO_KEY, JSON.stringify(S.abAuto)); } catch (e) { /* storage off: the switch lasts this session */ } }
+export const anyAuto = () => AUTO_OK.some(k => isAuto(k));
 // our commander's group: his battle group, or the ships within 2,500 km of his flagship
 export function cmdrGroup(c) {
   if (!c || c.state !== 'aboard' || !alive(c.ship)) return null; const f = c.ship, g = f.group && !f.detached ? f.group : null;
@@ -140,10 +137,11 @@ const fighting = G => { const f = G.flag, o = f.order || {}; return o.type === '
 // once a second in battle (battle.js): each of our commanders looks at his group and uses one ability whose moment has
 // come, if he has it on his list and it is ready. onUse(c, k, A, G) lets the battle log and announce it
 export function discretion(onUse) {
+  if (!anyAuto()) return;
   for (const c of S.cmdrs || []) {
     if (c.team !== 0) continue; const G = cmdrGroup(c); if (!G || !G.ships.length || G.flag.broken) continue;
     for (const k of ['brace', 'bridge', 'burn', 'lock']) {
-      if (!isAuto(c, k) || S.time - ((c.autoT || {})[k] ?? -99) < 12) continue; const A = ABIL[k]; // a call at most every 12 s for each: the ships of his group that missed it get it next time if (!list(G).some(([x]) => x === k) || !state(G, k, A).ok) continue;
+      if (!isAuto(k) || S.time - ((c.autoT || {})[k] ?? -99) < 12) continue; const A = ABIL[k]; // a call at most every 12 s for each: the ships of his group that missed it get it next time if (!list(G).some(([x]) => x === k) || !state(G, k, A).ok) continue;
       const w = windowOf(G, k); if (!w || !w.now) continue;
       if (k === 'lock' && !fighting(G)) continue;
       if (k === 'burn' && talents(G).some(t => t === 'patient' || t === 'cautious')) continue; // a careful commander doesn't run his guns silent into theirs
