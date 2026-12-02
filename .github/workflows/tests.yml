@@ -1,7 +1,6 @@
 # Iron Rain tests on every push and pull request (task CI, claude/tasks.md).
 # "ci-ok" is the one check that protects main: it passes only when the syntax check and every
-# blocking test pass. The report jobs (stochastic balance tests, and inbox.py until it is
-# reliable on hosted runners) run and report, but never block.
+# blocking test pass. The report jobs (the stochastic balance tests) run and report, but never block.
 name: tests
 
 on:
@@ -64,6 +63,7 @@ jobs:
           - python3 tests/parley.py
           - python3 tests/session_log.py
           - python3 tests/champion_houses.py
+          - python3 tests/inbox.py
           - python3 tests/battle_camera.py
           - node tests/planet_war.mjs
           - node tests/planet_fit.mjs
@@ -98,7 +98,6 @@ jobs:
           - python3 tests/counters.py
           - python3 tests/prizes.py
           - python3 tests/attack_balance.py
-          - python3 tests/inbox.py  # its key presses are timing-sensitive on hosted runners; blocking again once hardened
     name: "report (does not block): ${{ matrix.test }}"
     steps:
       - uses: actions/checkout@v5
