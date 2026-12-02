@@ -7,6 +7,7 @@ const TEST = [
   ['Space', [['rail', 'Railgun'], ['lance', 'Broadside'], ['cannon', 'Autocannon'], ['pd', 'Point defence'], ['missile', 'Missile'], ['hit', 'Hull hit'], ['shhit', 'Shield hit'], ['shdown', 'Shields down'], ['emp', 'EMP'], ['clang', 'Ram'], ['boom', 'Explosion'], ['throes', 'Death throes'], ['bigboom', 'Reactor'], ['nuke', 'Nuke']]],
   ['Ground', [['scorch', 'Scorcher'], ['pulse', 'PulseFist'], ['plasma', 'Plasma'], ['heavy', 'Heavy gun'], ['sarissa', 'AA missile'], ['melee', 'Melee']]],
   ['Command', [['sel', 'Select'], ['ack', 'Order'], ['deny', 'Refused'], ['built', 'Built'], ['radio', 'Comms'], ['alarm', 'Klaxon'], ['capture', 'Captured'], ['victory', 'Victory'], ['defeat', 'Defeat']]],
+  ['The theme', [['parley', 'The hail'], ['prompt', 'The die is cast'], ['win', 'Auto-resolve won'], ['loss', 'Auto-resolve lost'], ['rain', 'The Rain falls'], ['fall', 'A world falls']]],
 ];
 let P = null, btn = null;
 function build() {

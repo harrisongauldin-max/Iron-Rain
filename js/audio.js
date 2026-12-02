@@ -53,6 +53,13 @@ const DEF = {
   radio:   { gap: .6,   g: 3.4,  bus: 'comms', pri: 2 },
   victory: { gap: 2,    g: .9,  bus: 'ui', pri: 2, mduck: .8 },
   defeat:  { gap: 2,    g: .9,  bus: 'ui', pri: 2, mduck: .8 },
+  // the stingers (A1 gap 2): the moments of the campaign, each on the theme
+  parley:  { gap: 2,    g: .9,  bus: 'ui', pri: 2, mduck: .5 },  // the fleets hail each other
+  prompt:  { gap: 2,    g: .9,  bus: 'ui', pri: 2, mduck: .7 },  // the battle prompt: the die is cast
+  win:     { gap: 2,    g: .9,  bus: 'ui', pri: 2, mduck: .6 },  // an auto-resolved battle, won
+  loss:    { gap: 2,    g: .9,  bus: 'ui', pri: 2, mduck: .6 },  // ... or lost
+  rain:    { gap: 3,    g: .95, bus: 'ui', pri: 2, mduck: .9 },  // the Iron Rain falls
+  fall:    { gap: 6,    g: .95, bus: 'ui', pri: 2, mduck: 1 },   // a world falls: the theme in full
   // the ground war
   scorch:  { gap: .035, g: 3.3, wet: .3,  act: .1,  reach: 800 },
   pulse:   { gap: .06,  g: 1.6,  wet: .3,  act: .25, reach: 1100 },
@@ -340,6 +347,37 @@ const R = {
     horn(E, o, t + .05, 220, .6, .11); horn(E, o, t + .7, 174.6, .6, .11); horn(E, o, t + 1.35, 146.8, 1.6, .12); horn(E, o, t + 1.35, 174.6, 1.6, .06);
     return t + 3.4;
   },
+  // ---- the stingers (A1 gap 2), each a piece of the theme
+  // the fleets hail each other: a radio burst, then the theme's question (D–A) on two low horns, unanswered
+  parley(E, o, t) {
+    nz(E, o, t, { ft: 'bandpass', ff: 2400, q: 2.5, g: .14, a: .001, d: .08 }); os(E, o, t + .02, { type: 'square', f: 1250, g: .04, a: .001, d: .05 }); nz(E, o, t + .1, { ft: 'bandpass', ff: 1800, q: 1.2, g: .05, a: .01, d: .25 });
+    horn(E, o, t + .35, 146.8, .5, .09); horn(E, o, t + .9, 220, 1.3, .1); choir(E, o, t + .9, [146.8, 220, 293.7], 1.6, .05);
+    return t + 3;
+  },
+  // the battle prompt: a drum roll gathering, and the brass on a bare D (the theme's first note) — the die is cast
+  prompt(E, o, t) {
+    for (let i = 0; i < 9; i++) drum(E, o, t + i * .06 * (1 - i * .02), 64, .1 + i * .035);
+    horn(E, o, t + .5, 146.8, 1, .12); horn(E, o, t + .5, 293.7, 1, .07); horn(E, o, t + .52, 440, .9, .05); drum(E, o, t + .5, 52, .7);
+    return t + 2.2;
+  },
+  // an auto-resolved battle: the theme's head rising (won) or falling (lost), light — the fight was not ours to see
+  win(E, o, t) { drum(E, o, t, 66, .3); horn(E, o, t + .04, 293.7, .22, .1); horn(E, o, t + .26, 440, .22, .1); horn(E, o, t + .5, 587.3, .9, .11); horn(E, o, t + .5, 370, .9, .05); return t + 1.8; },
+  loss(E, o, t) { drum(E, o, t, 50, .4); horn(E, o, t + .04, 293.7, .3, .1); horn(E, o, t + .36, 233.1, .3, .1); horn(E, o, t + .7, 220, 1.1, .11); horn(E, o, t + .7, 174.6, 1.1, .05); return t + 2.1; },
+  // the Iron Rain falls: timpani building under a rising choir and a swelling drive, ending on one great drum as the
+  // pods go down — the result's victory or defeat (the theme's head) follows it (stratview's rainUI waits 2.6 s)
+  rain(E, o, t) {
+    for (let i = 0; i < 16; i++) drum(E, o, t + i * .11, 48 + i * 1.5, .1 + i * .03);
+    choir(E, o, t, [146.8, 174.6, 220], 1.9, .035); os(E, o, t, { type: 'sawtooth', f: 73.4, g: .09, a: 1.6, h: .2, d: .5, ft: 'lowpass', ff: 200, ff1: 900 });
+    nz(E, o, t + .6, { ft: 'highpass', ff: 3000, g: .06, a: 1.2, d: .25 });
+    drum(E, o, t + 1.9, 44, .95); nz(E, o, t + 1.9, { buf: 'brown', ft: 'lowpass', ff: 160, g: .4, a: .005, d: 1.2 });
+    return t + 3.4;
+  },
+  // a world falls: the theme in full, horns over choir and timpani, the end of the slice's war
+  fall(E, o, t) {
+    drum(E, o, t, 46, .8); choir(E, o, t, [146.8, 174.6, 220, 293.7], 7.2, .04);
+    const end = theme(E, o, t + .4, 0, 4, .12, true); drum(E, o, end - 1.86, 44, .9);
+    return end + 1.5;
+  },
   // ---- the ground war
   // a scorcher: a bright snap, the bolt's sizzle, the air cracking
   scorch(E, o, t) {
@@ -379,6 +417,27 @@ function horn(E, o, t, f, dur, g) {
   return t + .05 + dur * 1.1 + .25;
 }
 function bell(E, o, t, f, g, d) { fm(E, o, t, { f, r: 3.5, i: 1.6, i1: .01, g, a: .002, d }); return os(E, o, t, { f: f * 2, g: g * .25, a: .002, d: d * .5 }); }
+// the theme (A1 gap 2): "Iron Rain" — a horn call in D minor. The head rises a fifth and an octave (D–A–D, the victory
+// stinger's three notes), falls back by step (C–B♭–A), climbs again darker (F–G–B♭) and comes home (A–F–D). Semitones
+// from D, and beats. `theme()` plays bars 0..n of it on horns at ~97 bpm (a beat is .62 s), with a choir under the long notes
+const THEME = [[[0, 1], [7, 1], [12, 2]], [[10, .5], [8, .5], [7, 2]], [[5, 1], [7, 1], [8, 2]], [[7, .5], [5, .5], [0, 3]]];
+const D4 = 293.66, THEME_B = .62;
+function theme(E, o, t, bar0, bars, g, withChoir, oct = 1) {
+  let at = t; const b1 = Math.min(THEME.length, bar0 + bars);
+  for (let b = bar0; b < b1; b++) for (const [st, beats] of THEME[b]) {
+    const f = D4 * oct * ST(st), dur = beats * THEME_B; horn(E, o, at, f, dur * .92, g); if (beats >= 2) { horn(E, o, at, f / 2, dur * .92, g * .5); if (withChoir) choir(E, o, at, [f / 2, f * ST(st === 0 || st === 7 || st === 5 ? 3 : -4) / 2, f], dur * 1.1, g * .35); }
+    at += dur; }
+  return at;
+}
+// a choir: for each note, three detuned triangles under a slow vibrato through a vowel-ish bandpass, swelling in
+function choir(E, o, t, freqs, dur, g) {
+  const c = E.ctx; let T = t;
+  for (const f of freqs) { const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 700 + f * .8; bp.Q.value = .9; const gg = c.createGain(); bp.connect(gg); gg.connect(o); env(gg.gain, t, g, Math.min(1.2, dur * .35), dur * .45, dur * .4 + .3);
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 4.6 + E.r() * .8; lg.gain.value = f * .006; lfo.connect(lg); lfo.start(t); lfo.stop(t + dur * 1.3 + .4);
+    for (const det of [-9, 0, 8]) { const s = c.createOscillator(); s.type = 'triangle'; s.frequency.value = f; s.detune.value = det + (E.r() - .5) * 6; lg.connect(s.frequency); s.connect(bp); s.start(t); s.stop(t + dur * 1.3 + .4); }
+    T = Math.max(T, t + dur * 1.3 + .4); }
+  return T;
+}
 function drum(E, o, t, f, g) { os(E, o, t, { f: f * 1.9, f1: f, glide: .08, g: g, a: .002, d: .5 }); nz(E, o, t, { buf: 'brown', ft: 'lowpass', ff: 220, g: g * .7, a: .002, d: .22 }); return t + .55; }
 
 // ---------------------------------------------------------------- live engine
@@ -434,7 +493,7 @@ export function sfx(kind, x, y, size) {
 export function preview(kind) { initAudio(); if (!E || !DEF[kind]) return; const now = E.ctx.currentTime; E.voices.push(play(E, kind, { vol: 1, pan: 0, lp: 20000, t: now + .02, s: kind === 'hit' || kind === 'shhit' ? 2 : kind === 'boom' ? 24 : undefined })); }
 export function setGroundWorld(name) {
   const k = String(name || '').toLowerCase(), AIR = { phobos: 0, deimos: 0, mercury: .85, venus: 1, earth: 1, mars: .85, luna: .7, titan: 1, io: .35, europa: .4, ganymede: .45, callisto: .35, triton: .3, rhea: .3 };
-  const hit = Object.keys(AIR).find(w => k.includes(w)); if (E) { E.air = hit != null ? AIR[hit] : .8; applyScene(E, .3); }
+  const hit = Object.keys(AIR).find(w => k.includes(w)); if (E) { E.air = hit != null ? AIR[hit] : .8; E.world = hit || null; applyScene(E, .3); }
 }
 
 // ---------------------------------------------------------------- the score
@@ -477,7 +536,9 @@ function scoreTo(E, t1, lvl) {
       if (lvl > .5 && BAT.drum[i]) { const o = musVoice(E, .35), k = BAT.drum[i] * Math.min(1, (lvl - .45) * 2.5); drum(E, o, t, 41, .5 * k); }
       if (lvl > .75 && BAT.frame[i]) nz(E, musVoice(E, .3), t, { ft: 'bandpass', ff: 340, q: 1.2, g: .22 * BAT.frame[i], a: .002, d: .12 });
       if (lvl > .85) nz(E, musVoice(E, 0), t, { ft: 'highpass', ff: 6500, g: .025 * (i % 2 ? .6 : 1), a: .001, d: .015 });
-      if (lvl > .82 && i === 0) { const o = musVoice(E, .4); for (const iv of BAT.qual[ch]) horn(E, o, t, root * 2 * ST(iv) * (iv ? 1 : 2), 1.1, .035); horn(E, o, t, root, 1.1, .045); }
+      if (lvl > .82 && i === 0) { const o = musVoice(E, .4);
+        if (ch === 0) { const b = BAT.e8 * 2; horn(E, o, t, D4 / 2, b * .9, .05); horn(E, o, t + b, D4 * ST(7) / 2, b * .9, .05); horn(E, o, t + 2 * b, D4, b * 2.8, .055); horn(E, o, t + 2 * b, D4 / 2, b * 2.8, .03); } // the theme's head over the first bar of the cycle (A1 gap 2)
+        else { for (const iv of BAT.qual[ch]) horn(E, o, t, root * 2 * ST(iv) * (iv ? 1 : 2), 1.1, .035); horn(E, o, t, root, 1.1, .045); } }
       if (lvl > .7 && ch === 3 && i === 6) nz(E, musVoice(E, .5), t, { ft: 'highpass', ff: 3500, g: .07, a: 1.05, d: .06 }); // a swell into the next cycle
       M.n++; M.next += BAT.e8;
     }
@@ -487,7 +548,8 @@ function scoreTo(E, t1, lvl) {
       if (i === 0) { const o = musVoice(E, .55);
         for (const m of chord) { os(E, o, t, { type: 'triangle', f: hz(m), g: .042 * lvl, a: 1.6, h: 1.5, d: 2.6, ft: 'lowpass', ff: 1100 }); os(E, o, t, { f: hz(m + 12), g: .014 * lvl, a: 2, h: 1, d: 2.4 }); }
         os(E, o, t, { f: hz(chord[0] - 12), g: .08 * lvl, a: 1, h: 1.5, d: 3 }); }
-      if ((i === 2 || i === 5 || i === 6 || i === 7) && E.r() < .3) bell(E, musVoice(E, .7), t, hz(MAP.bells[Math.floor(E.r() * MAP.bells.length)]), .035 * lvl, 2.4);
+      if ((i === 2 || i === 5 || i === 6 || i === 7) && E.r() < .3) { const seq = THEME.flat(), n = seq[(M.bi = (M.bi || 0) + 1) % seq.length]; bell(E, musVoice(E, .7), t, D4 * 2 * ST(n[0]), .035 * lvl, 2.4); } // the bells walk the theme, a note at a time (A1 gap 2)
+      if (S.gameState === 'menu' && i === 0 && t >= (M.themeAt || 0)) { M.themeAt = t + 52; theme(E, musVoice(E, .6), t, 0, 4, .028 * lvl, true); } // the menu: the theme stated in full now and then, softly
       M.n++; M.next += MAP.e8;
     }
   } else M.next = Math.max(M.next, t1);
@@ -514,6 +576,13 @@ function ambience(E, dt, activity) {
     if (E.r() < activity * .5 * dt) nz(E, E.ambIn, t + .05, { buf: 'brown', ft: 'lowpass', ff: 320, g: .25, a: .02, d: .9 });
   }
   if (sc === 'play' && E.r() < dt / 14) modal(E, E.ambIn, t + .05, 70 + E.r() * 80, [1, 1.41, 2.2], [1.6, 1.2, .8], .03); // the hull creaks
+  // Mercury (A1 gap 2): a battle in orbit there sits in the Sun's roar — a hiss of radio static with crackling flares; on its
+  // ground the wind is hot and high, with sand in it
+  const merc = sc === 'play' ? !!(S.bzone && /mercury/.test(String(S.bzone.world))) : g && E.world === 'mercury';
+  const sun = bedNode(E, 'sun', () => loopNoise(E, 'pink', 'highpass', 2800, .7));
+  sun.g.gain.setTargetAtTime(merc && sc === 'play' ? .045 : 0, t, 2);
+  if (merc && sc === 'play' && E.r() < dt * .35) nz(E, E.ambIn, t + .05, { ft: 'bandpass', ff: 1800 + E.r() * 3500, q: 2.2, g: .03 + E.r() * .05, a: .005, d: .04 + E.r() * .25 }); // a flare's crackle
+  if (merc && g) { if (E.r() < dt * .5) { wind.fl.frequency.setTargetAtTime(900 + E.r() * 1300, t, 1); wind.g.gain.setTargetAtTime(E.air * (.12 + E.r() * .2), t, 1); } if (E.r() < dt * 2) nz(E, E.ambIn, t + .02, { ft: 'highpass', ff: 5000, g: .012 + E.r() * .02, a: .05, d: .25 + E.r() * .4 }); }
 }
 
 // ---------------------------------------------------------------- the clock: score, ambience and levels, 25 times a second

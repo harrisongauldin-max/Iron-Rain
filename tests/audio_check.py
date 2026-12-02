@@ -18,7 +18,7 @@ async def main():
         kinds = await pg.evaluate('window.KINDS'); bad = []; rows = []
         for scene, space, air in [('space', 'hull', 1), ('space', 'cinematic', 1), ('ground', 'hull', 1), ('ground', 'hull', 0)]:
             for k in kinds:
-                dur = 7 if k in ('nuke', 'bigboom', 'throes') else 4
+                dur = 14 if k == 'fall' else 7 if k in ('nuke', 'bigboom', 'throes', 'rain') else 4
                 r = await pg.evaluate('([s]) => window.render(s)', [{'events': [[0, k, 2 if k in ('hit', 'shhit') else 24 if k == 'boom' else None]], 'dur': dur, 'scene': scene, 'space': space, 'air': air}])
                 tag = f'{scene}/{space if scene == "space" else ("air" if air else "airless")}/{k}'
                 rows.append((tag, r['peak'], r['rms'], r['tail']))

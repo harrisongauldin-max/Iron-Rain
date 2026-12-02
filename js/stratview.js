@@ -1324,7 +1324,7 @@ async function rainUI(fl, preferAssault) {
   if (go === 'ground') return groundUI(fl);
   if (go !== 'go') return;
   const r = K.ironRain(fl); if (r.err) return toastS(r.err, 'bad');
-  sfx && sfx(r.won || r.war ? 'victory' : 'defeat');
+  if (sfx) { sfx('rain'); setTimeout(() => sfx(r.won || r.war ? 'victory' : 'defeat'), 2600); } /* the drop, then its result (audio.js, A1 gap 2) */
   const last = C.log[0];
   if (r.war && r.won == null) { // a world with a planet map: the Rain starts the war for the planet (M3-C)
     await modal(`${rainArt(w.id, 'won')}<div class="kicker">${date(C.turn)}</div><h2 class="good">The war for ${name} begins</h2><p>${esc(last ? last.msg : '')}</p><p class="dim">The legions march each week with the campaign. They follow the legate's plan unless you give them orders on the planet map. Keep the orbit: without it no supplies or reinforcements reach them.</p>`, [['ok', 'Continue', 'go']], { esc: 'ok', enter: 'ok', cls: 'rain' });
@@ -1479,7 +1479,7 @@ async function endTurnUI() {
       else if (!v) v = !myMobile ? (how = 'platforms', 'auto') : (await sureWin(cf)) ? (how = 'sure') : await battlePrompt(cf, A0, D0);
       if (v === 'withdraw') { res = { attWin: cf.att !== me, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, withdrew: true, space: cf.space }; K.afterBattle(res); }
       else if (v === 'fight') { const t0 = Date.now(); res = await fightBattle(cf); SL.ev('fightSecs', { s: Math.round((Date.now() - t0) / 1000) }); }
-      else res = K.autoResolve(cf);
+      else { res = K.autoResolve(cf); if (sfx && how !== 'platforms') sfx((res.attWin && cf.att === me) || (!res.attWin && cf.def === me) ? 'win' : 'loss'); } /* an auto-resolved fight has its own, lighter stinger (audio.js, A1 gap 2) */
       SL.battle(how || (v === 'withdraw' ? 'withdraw' : v === 'fight' ? 'fought' : 'auto'), cf, res);
       await battleResult(cf, res, snap, W0); await pendingUI();
       if (C.over) break;
@@ -1561,7 +1561,7 @@ async function parleyUI(cf) {
   const me = C.player, sp = cf.space; let ctx = PA.context(cf, me);
   const foe = ctx.foe, hail = ctx.hail, used = {}, said = [];
   const voiceC = () => (ctx.foeChamp && ctx.foeChamp.cmdr) || ctx.foeLead;
-  said.push({ o: foe, t: PA.say(foe, hail, hail === 'challenge' ? voiceC() : ctx.foeLead, cf.world) });
+  said.push({ o: foe, t: PA.say(foe, hail, hail === 'challenge' ? voiceC() : ctx.foeLead, cf.world) }); sfx && sfx('parley'); /* the hail (audio.js, A1 gap 2) */
   const who = o => o === me ? 'We' : (ctx.foeLead ? RV.rivalName(ctx.foeLead) : o === 'neu' ? 'The rebels' : K.BLOC_NAME[o]);
   const ownChallenge = () => { if (hail === 'challenge' && !used.challenge) { used.challenge = true; PA.refuse(cf, me, foe); said.push({ o: me, t: 'We do not answer their challenge. Every deck hears that we would not.' }); } };
   const side = (c, o, lbl) => `<div class="pside" style="--fc:${colS(o)}">${c ? faceSVG(c, { size: 72 }) : `<div class="pnoface">${SHIELD(o, 46)}</div>`}<div><span class="kicker">${lbl}</span><b>${c ? esc(RV.rivalName(c)) : o === 'neu' ? 'Rebel captains' : esc(K.BLOC_NAME[o])}</b><i>${c ? `${CM.RANK[c.rank]} · ${esc(K.BLOC_NAME[o])}${RV.rivalRec(c) ? ` · <em class="rivtag">${esc(RV.recordLine(RV.rivalRec(c)))}</em>` : ''}` : 'No Gold in command'}</i></div></div>`;
@@ -1635,7 +1635,7 @@ function fightWins(cf, fc, att, myLost) {
   return `<div class="bwins"><div class="kicker">Take command to win</div><div class="bwl">${it}</div>${risk}</div>`;
 }
 function battlePrompt(cf, A0, D0) {
-  const me = C.player, w = C.worlds[cf.world], att = cf.att === me;
+  const me = C.player, w = C.worlds[cf.world], att = cf.att === me; sfx && sfx('prompt'); /* the die is cast (audio.js, A1 gap 2) */
   // fleets a week out that arrive while the battle is joined: the forecast counts them, so the balance shows them too
   const inc = o => cf.space ? [] : C.fleets.filter(f => (K.sideOf(cf, o) || [o]).includes(f.owner) && f.transit && !f.transit.retreat && f.transit.to === cf.world && f.transit.left === 1 && !f.engage);
   const incA = inc(cf.att), incD = inc(cf.def), incS = L => L.reduce((a, f) => a + K.fleetStr(f) * .7, 0);
