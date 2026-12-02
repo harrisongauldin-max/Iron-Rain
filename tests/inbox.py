@@ -28,7 +28,7 @@ async def until(pg, js, ms=20000):
     except Exception: return False
 async def no_modal(pg):
     for _ in range(10):
-        if await pg.evaluate("()=>document.getElementById('smodal').classList.contains('hide')"): return
+        if await pg.evaluate("()=>{const m=document.getElementById('smodal'); return !m || m.classList.contains('hide')}"): return
         await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
 async def press_until(pg, key, js, tries=3):
     for _ in range(tries):
@@ -65,14 +65,14 @@ async def main():
         pg.on('pageerror', lambda e: errs.append('PAGEERROR: ' + str(e)[:300]))
         if os.environ.get('IR_SLOW'):  # emulate a slow runner: IR_SLOW=6 runs the page's CPU 6 times slower
             cdp = await pg.context.new_cdp_session(pg); await cdp.send('Emulation.setCPUThrottlingRate', {'rate': float(os.environ['IR_SLOW'])})
-        await pg.goto(URL); await until(pg, "()=>!!document.querySelector('[data-mode=camp]')", 60000)
-        await pg.evaluate("()=>document.querySelector('[data-mode=camp]').click()"); await until(pg, "()=>!!document.getElementById('start')", 30000)
-        await pg.evaluate("()=>document.getElementById('start').click()"); await until(pg, "()=>window.__CAMP && window.__CAMP.C && window.__CAMP.C.on", 60000)
+        await pg.goto(URL); await until(pg, "()=>!!(document.getElementById('start') || {}).onclick", 90000)  # main.js has wired the menu
+        await pg.evaluate("()=>document.querySelector('[data-mode=camp]').click()"); await until(pg, "()=>document.body.classList.contains('mcamp')", 10000)
+        await pg.evaluate("()=>document.getElementById('start').click()"); await until(pg, "()=>window.__CAMP && window.__CAMP.C && window.__CAMP.C.on && !!document.getElementById('smodal') && !!document.getElementById('sfeed')", 60000)
         try:  # on a slow machine the briefing opens after the fixed wait; wait for it, so it is closed before the keys below
             await pg.wait_for_function("()=>window.__CAMP && window.__CAMP.C.on && !document.getElementById('smodal').classList.contains('hide')", timeout=30000)
         except Exception: pass
         for _ in range(4):
-            if await pg.evaluate("()=>document.getElementById('smodal').classList.contains('hide')"): break
+            if await pg.evaluate("()=>{const m=document.getElementById('smodal'); return !m || m.classList.contains('hide')}"): break
             await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
         await pg.mouse.move(800, 450)
 
