@@ -19,7 +19,7 @@ export const MAPS = {
   mercury: {
     name: 'Mercury', capital: 'tyche',
     provs: [
-      { id: 'tyche', name: 'Tyche', lat: 46, lon: -26, kind: 'capital', terrain: 'alpine', pop: .26, gar: .34, walls: 1, guns: .3, shield: 1, note: 'the capital' },
+      { id: 'tyche', name: 'Tyche', lat: 46, lon: -26, kind: 'capital', terrain: 'alpine', pop: .26, gar: .34, walls: 1, guns: .3, note: 'the capital' },
       { id: 'heliopolis', name: 'Heliopolis', lat: -4, lon: -24, kind: 'city', terrain: 'temperate', pop: .26, gar: .25, walls: 2, guns: .4, port: 1, field: 'mercury', note: 'the centre of commerce; spaceport' },
       { id: 'keryx', name: 'Keryx', lat: 8, lon: 40, kind: 'port', terrain: 'temperate', pop: .14, gar: .11, port: 1, note: 'port city' },
       { id: 'ladon', name: 'Waste of Ladon', lat: 6, lon: 2, kind: 'towns', terrain: 'desert', pop: .08, gar: .06, note: 'mining towns' },
@@ -72,7 +72,7 @@ const wallsK = (war, p) => { const pr = war.provs[p.id]; return pr.walls ? WALL 
 // power = men × what the field shows (the holder's ground and walls: native) × what it doesn't (the side's quality and
 // its commander: qual). A fought battle puts men × qual on the field and lets the field supply the rest.
 export const native = (war, prov, side) => { const p = P(war, prov); return (war.provs[prov].own === side ? holdOf(p) * wallsK(war, p) : 1) * (side === 'att' ? LEGION : 1); };
-export const qual = (war, side, prov, ck) => (side === 'att' ? war.attQ : war.defQ) * Math.max(ck || 1, stackK(war, side, prov));
+export const qual = (war, side, prov, ck) => (side === 'att' ? war.attQ : war.defQ) * Math.max(ck || 1, stackK(war, side, prov)) * support(war, side, prov);
 export function power(war, side, prov, men, ck) { return men * native(war, prov, side) * qual(war, side, prov, ck); }
 // ---------------------------------------------------------------- commanders (Harrison's decision 6)
 // An army can carry campaign commanders: { id, name, ar, t }. ar is the auto-resolve strength factor of their talents
@@ -113,12 +113,18 @@ function fight(war, prov, rnd) {
   const pa = power(war, 'att', prov, ma) / (landingAt(war, prov) ? LANDING : 1), pd = power(war, 'def', prov, md);
   const p = oddsOf(pa, pd), won = rnd() < p ? 'att' : 'def', pw = won === 'att' ? pa : pd, pl = won === 'att' ? pd : pa;
   const lw = clamp(FIT.lossW * pl / pw * (.8 + rnd() * .4), .03, .6), ll = clamp(FIT.lossL * (.8 + rnd() * .4) + .1 * pl / pw, .3, .95);
-  return outcome(war, prov, won, won === 'att' ? lw : ll, won === 'def' ? lw : ll, p, 'auto');
+  // a city's generator: in a lost assault on a shielded city, the side coming to take it reached the generator about half
+  // as often as it had of winning (SHIELD.genFall; tests/planet_fit.mjs checks it against the field)
+  const pr = war.provs[prov], taker = other(pr.own), genHit = coverOf(war, pr.own, prov) === 'city' && rnd() < SHIELD.genFall * (taker === 'att' ? p : 1 - p);
+  return outcome(war, prov, won, won === 'att' ? lw : ll, won === 'def' ? lw : ll, p, 'auto', genHit, rnd);
 }
 // a battle's verdict on the map, auto-resolved or fought: losses (with the commanders' talents), the beaten fall back to
 // a province of their own next door or are lost, the winner holds the province
-function outcome(war, prov, won, lostA, lostD, p, how) {
-  const ma = sideMen(war, 'att', prov), md = sideMen(war, 'def', prov), lose = won === 'att' ? 'def' : 'att', holder = war.provs[prov].own;
+function outcome(war, prov, won, lostA, lostD, p, how, genHit = false, rnd = Math.random) {
+  const ma = sideMen(war, 'att', prov), md = sideMen(war, 'def', prov), lose = won === 'att' ? 'def' : 'att', holder = war.provs[prov].own, pr0 = war.provs[prov];
+  // the city's generator, held at some point by the side that came to take the province: if that side is beaten, the
+  // shield is wrecked for the rest of the war (if it wins, it captures the generator: take)
+  if (genHit && won === holder && pr0.sh && !pr0.sh.down) { pr0.sh.down = true; war.log.push(`${P(war, prov).name}'s shield generator is wrecked in the fighting: the shield is down for good.`); }
   const loss = side => { let f = side === 'att' ? lostA : lostD;
     if (side === holder && stackHas(war, side, prov, 'shield')) f *= .75;
     if (side === lose && stackHas(war, side, prov, 'discipline')) f *= .8;
@@ -127,16 +133,74 @@ function outcome(war, prov, won, lostA, lostD, p, how) {
   const fa = loss('att'), fd = loss('def');
   for (const a of war.armies) if (a.prov === prov && a.men > 0) a.men = Math.round(a.men * (1 - (a.side === 'att' ? fa : fd)));
   const res = { prov, won, att0: ma, def0: md, odds: p, lostA: fa, lostD: fd, week: war.week, how };
-  for (const a of war.armies.filter(x => x.prov === prov && x.side === lose && x.men > 0)) { const back = neighbours(war.world, prov).filter(n => war.provs[n].own === a.side && !bySea(war.world, prov, n));
-    if (back.length) a.prov = back.sort((x, y) => sideMen(war, a.side, y) - sideMen(war, a.side, x))[0]; else a.men = 0; }
+  // field generators: the beaten side loses those of a province that falls, and those of an army destroyed; the winners
+  // take two in five of them. An army that falls back carries its own, packed up.
+  const genLost = a => { if (!a.gens) return; let took = 0; for (let k = 0; k < a.gens; k++) if (rnd() < SHIELD.capture) took++;
+    const w = war.armies.find(x => x.prov === prov && x.side === won && x.men > 0);
+    war.log.push(`${a.gens} field generator${a.gens > 1 ? 's' : ''} lost at ${P(war, prov).name}${took && w ? `, ${took} taken by the enemy` : ''}.`);
+    if (took && w) { if (!w.gens) w.genWk = war.week; w.gens = (w.gens || 0) + took; } a.gens = 0; };
+  for (const a of war.armies.filter(x => x.prov === prov && x.side === lose && x.men > 0)) { if (lose === holder) genLost(a);
+    const back = neighbours(war.world, prov).filter(n => war.provs[n].own === a.side && !bySea(war.world, prov, n));
+    if (back.length) { a.prov = back.sort((x, y) => sideMen(war, a.side, y) - sideMen(war, a.side, x))[0]; if (a.gens) a.genWk = war.week; } else { a.men = 0; genLost(a); } }
   for (const a of war.armies) if (a.men <= 0 && a.cmdrs && a.cmdrs.length) { for (const c of a.cmdrs) { war.cmdrLost.push({ ...c, side: a.side, prov, week: war.week }); war.log.push(`${c.name} is lost with the army at ${P(war, prov).name}.`); } a.cmdrs = []; }
   if (won === 'att') take(war, prov, 'att'); else if (holder === 'att') take(war, prov, 'def');
   war.log.push(`${P(war, prov).name}: ${won === 'att' ? 'the legions win' : 'the garrison wins'}${how === 'fought' ? ' on the field' : ''} (${Math.round(p * 100)}% for the attacker; ${ma.toLocaleString()} against ${md.toLocaleString()}).`);
   war.battles.push(res); war.pending = (war.pending || []).filter(b => b.prov !== prov); war.armies = war.armies.filter(a => a.men > 0);
   return res;
 }
+const other = side => side === 'att' ? 'def' : 'att';
 const sideMen = (war, side, prov) => war.armies.reduce((s, a) => s + (a.side === side && a.prov === prov ? a.men : 0), 0);
-function take(war, prov, side) { const pr = war.provs[prov]; if (pr.own === side) return; pr.own = side; pr.siege = 0; if (side === 'att') { pr.gun = 0; pr.shield = 0; } }
+function take(war, prov, side) { const pr = war.provs[prov]; if (pr.own === side) return; pr.own = side; pr.siege = 0; if (side === 'att') pr.gun = 0;
+  if (pr.sh && !pr.sh.down && pr.sh.own !== side) { pr.sh.own = side; war.log.push(`${P(war, prov).name}'s shield generator is taken: its shield now covers ${side === 'att' ? 'the legions' : 'the garrison'}.`); } }
+
+// ---------------------------------------------------------------- shields (claude/shields.md; Harrison, 17 and 24 Nov)
+// City shields: the world's Shield Array (spec.shield, its level: 1 the capital, 2 also the great city, 3 every city and
+// port) covers a city and its approaches, 160 km round: pr.sh = { own, down }. Field generators (20 km across) are carried
+// by armies (a.gens, a count) and cover the army they stand over from the week after it stops (a.genWk: the week it last
+// landed or marched). Under its own side's shield an army is safe from orbital fire, and the side holding the orbit gets
+// no fire support against it. No Rain lands inside an enemy city shield: it comes down outside and attacks the next week.
+// A city's generator is one of the places to take in its field battle; held once by the side coming to take the
+// province, it is wrecked for the rest of the war; taking the province captures it.
+// The campaign (S-C) says who holds the orbit (war.orbitBy: 'att' | 'def' | null; by default the attacker while
+// war.orbit holds, else nobody) and how many of a side's shields are dark for want of He-3 (setDark).
+export const SHIELD = { fire: .08, support: 1.2, capture: .4, genFall: .5 };
+const cityShieldAt = (p, L) => (L >= 1 && p.kind === 'capital') || (L >= 2 && p.kind === 'city') || (L >= 3 && p.kind === 'port');
+const SH_RANK = { capital: 3, city: 2, port: 1 };
+export const orbitBy = war => war.orbitBy !== undefined ? war.orbitBy : war.orbit === false ? null : 'att';
+export function setDark(war, side, n) { (war.dark = war.dark || { att: 0, def: 0 })[side] = Math.max(0, n | 0); }
+// a side's shields in this war, in the order they go dark: field generators set up, then cities, the least important first
+export function shieldsOf(war, side) {
+  const gens = war.armies.filter(a => a.side === side && a.gens > 0 && war.week > (a.genWk ?? -1)).map(a => ({ kind: 'field', army: a.id, prov: a.prov, n: a.gens }));
+  const cities = M(war).provs.filter(p => { const pr = war.provs[p.id]; return pr.sh && !pr.sh.down && pr.sh.own === side && pr.own === side; })
+    .sort((x, y) => (SH_RANK[x.kind] || 0) - (SH_RANK[y.kind] || 0)).map(p => ({ kind: 'city', prov: p.id, n: 1 }));
+  return [...gens, ...cities];
+}
+// for the campaign's running costs (S-C): field generators set up, city shields running, and how many are dark
+export function shieldUpkeep(war, side) { let dark = (war.dark || {})[side] || 0, gens = 0, cities = 0, off = 0;
+  for (const x of shieldsOf(war, side)) for (let k = 0; k < x.n; k++) { if (dark > 0) { dark--; off++; } else if (x.kind === 'field') gens++; else cities++; }
+  return { gens, cities, dark: off, carried: war.armies.reduce((s, a) => s + (a.side === side && a.gens > 0 && war.week <= (a.genWk ?? -1) ? a.gens : 0), 0) }; }
+function darkSet(war, side) { let n = (war.dark || {})[side] || 0; const out = new Set(); if (!n) return out;
+  for (const x of shieldsOf(war, side)) { if (n <= 0) break; if (x.kind === 'field') { n -= x.n; out.add('a' + x.army); } else { n--; out.add('p' + x.prov); } } return out; }
+// what covers a side's men in a province: 'city' (its own city shield), 'field' (a field generator set up there), or null
+export function coverOf(war, side, prov) {
+  const pr = war.provs[prov], dark = (war.dark || {})[side] ? darkSet(war, side) : null;
+  if (pr.sh && !pr.sh.down && pr.sh.own === side && pr.own === side && !(dark && dark.has('p' + prov))) return 'city';
+  for (const a of war.armies) if (a.side === side && a.prov === prov && a.gens > 0 && war.week > (a.genWk ?? -1) && !(dark && dark.has('a' + a.id))) return 'field';
+  return null;
+}
+// an enemy city shield over the province keeps a Rain out
+export const shieldedAgainst = (war, side, prov) => { const pr = war.provs[prov]; return pr.own !== side && coverOf(war, pr.own, prov) === 'city'; };
+// fire support: the side holding the orbit fights at ×1.2 where the province's holder has no shield over it
+function support(war, side, prov) { return orbitBy(war) === side && !coverOf(war, war.provs[prov].own, prov) ? SHIELD.support : 1; }
+// orbital fire, at the end of the week: the side holding the orbit bombards the enemy's armies with no shield over them
+function orbitalFire(war) {
+  const by = orbitBy(war); if (!by) return; const foe = other(by), hit = new Map();
+  for (const a of war.armies) if (a.side === foe && a.men > 0 && !coverOf(war, foe, a.prov)) { const n = Math.round(a.men * SHIELD.fire); a.men -= n; hit.set(a.prov, (hit.get(a.prov) || 0) + n); }
+  const total = [...hit.values()].reduce((s, n) => s + n, 0);
+  if (total) war.log.push(`Orbital fire on ${foe === 'def' ? 'the garrison' : 'the legions'} in the open: ${total.toLocaleString()} killed (${[...hit.keys()].map(id => P(war, id).name).join(', ')}).`);
+  for (const a of war.armies) if (a.men <= 0 && a.cmdrs && a.cmdrs.length) { for (const c of a.cmdrs) war.cmdrLost.push({ ...c, side: a.side, prov: a.prov, week: war.week }); a.cmdrs = []; }
+  war.armies = war.armies.filter(a => a.men > 0);
+}
 
 // ---------------------------------------------------------------- fought battles (ground.js)
 // A battle in war.pending can be fought on the province's own 8 km field. battleSpec builds the ground battle: the side
@@ -145,7 +209,6 @@ function take(war, prov, side) { const pr = war.provs[prov]; if (pr.own === side
 // the field doesn't model; the field supplies the rest (the ground, the walls). settle writes the verdict back.
 export const FIELD_SCALE = 10; // ten men on the field for each campaign troop (camp.js GROUND_SCALE)
 const SHELLS = .055; // the share of the Rain's strength in starShells (a suit counts as six men), as in Mercury's opening Rain
-const other = side => side === 'att' ? 'def' : 'att';
 export function battleSpec(war, prov) {
   const p = P(war, prov), pr = war.provs[prov], holder = pr.own, foe = other(holder);
   const b = (war.pending || []).find(x => x.prov === prov), landing = !!(b && b.kind === 'landing');
@@ -153,22 +216,25 @@ export function battleSpec(war, prov) {
   const cm = side => { const c = war.armies.filter(a => a.side === side && a.prov === prov).map(leadOf).filter(Boolean).sort((x, y) => (y.ar || 1) - (x.ar || 1))[0]; return c ? c.name : null; };
   const f = side => side === 'att' ? war.by : war.def, am = men(foe), shells = foe === 'att' ? Math.round(am * SHELLS) : 0; // the Rain's legions bring their starShells, as in a Rain
   return { world: war.world, mode: landing ? 'drop' : 'field', noSky: true, maxT: 1800, fleet: null,
-    site: { id: p.id, name: p.name, kind: p.kind, terrain: p.terrain, field: p.field === war.world },
+    site: { id: p.id, name: p.name, kind: p.kind, terrain: p.terrain, field: p.field === war.world, gen: coverOf(war, holder, prov) === 'city' }, // gen: the city's shield generator is one of the places to take
+    shield: { city: coverOf(war, holder, prov) === 'city' ? holder : null, field: { [holder]: coverOf(war, holder, prov) === 'field', [foe]: coverOf(war, foe, prov) === 'field' }, orbit: orbitBy(war) }, // for the brief and the looks
     att: { f: f(foe), leech: am - shells, total: am, shells: Math.round(shells / 6), storks: 0, cmdr: cm(foe), air: null },
-    def: { f: f(holder), men: men(holder), garrison: sideMen(war, holder, prov), fort: pr.walls || 0, breach: pr.breach || 0, gun: holder === 'def' ? pr.gun : 0, shield: holder === 'def' ? pr.shield : 0, barracks: 0, morale: 1, cmdr: cm(holder), air: null },
+    def: { f: f(holder), men: men(holder), garrison: sideMen(war, holder, prov), fort: pr.walls || 0, breach: pr.breach || 0, gun: holder === 'def' ? pr.gun : 0, shield: 0, barracks: 0, morale: 1, cmdr: cm(holder), air: null },
     planet: { prov, holder, foe, odds: oddsAt(war, prov) } };
 }
 // r: ground.js result() for that battle: won (the side that came to take the province won), att0 / attLeft and
-// def0 / defLeft (strength at the start and at the end). The share each side lost comes off its armies on the map.
+// def0 / defLeft (strength at the start and at the end), genTaken (that side held the city's generator at some point).
+// The share each side lost comes off its armies on the map.
 export function settle(war, prov, r) {
   if (!(war.pending || []).some(b => b.prov === prov)) return null;
   const holder = war.provs[prov].own, foe = other(holder), p = oddsAt(war, prov);
   const lf = clamp(1 - r.attLeft / Math.max(1, r.att0), 0, 1), lh = clamp(1 - r.defLeft / Math.max(1, r.def0), 0, 1);
-  return outcome(war, prov, r.won ? foe : holder, foe === 'att' ? lf : lh, foe === 'att' ? lh : lf, p, 'fought');
+  return outcome(war, prov, r.won ? foe : holder, foe === 'att' ? lf : lh, foe === 'att' ? lh : lf, p, 'fought', !!r.genTaken && coverOf(war, holder, prov) === 'city');
 }
 
 // ---------------------------------------------------------------- a war
-// spec: { world, by, def, troops (the drop, campaign troops), garrison, fort, gun, shield, barracks, loyalty (0..100) }
+// spec: { world, by, def, troops (the drop, campaign troops), garrison, fort, gun, shield (the Shield Array's level),
+//   defGens (field generators the garrison has set up), barracks, loyalty (0..100) }
 let nextId = 1;
 // a war loaded from a save keeps its armies' ids: new armies are numbered after them (M3-C, the campaign keeps w.war)
 const ids = war => { for (const a of war.armies) if (a.id >= nextId) nextId = a.id + 1; };
@@ -178,22 +244,29 @@ export function newWar(spec) {
     attQ: spec.attQ || 1, defQ: clamp((spec.loyalty ?? 50) + 30, 40, 130) / 80 * TUNE.def, // a loyal garrison fights harder, on its own ground
     barracks: spec.barracks || 0, recruit: spec.recruit ?? null, land0: 0, loyalty: spec.loyalty ?? 50, pending: [], cmdrLost: [], levied: 0 };
   const g = spec.garrison, guns = spec.gun || 0, fort = spec.fort || 0;
-  for (const p of m.provs) war.provs[p.id] = { own: 'def', walls: p.walls ? Math.max(0, fort - (p.walls - 1)) + (p.kind === 'capital' ? 1 : 0) : 0, gun: Math.round(guns * (p.guns || 0) * 10) / 10, shield: p.shield ? spec.shield || 0 : 0, siege: 0, breach: 0 };
+  for (const p of m.provs) war.provs[p.id] = { own: 'def', walls: p.walls ? Math.max(0, fort - (p.walls - 1)) + (p.kind === 'capital' ? 1 : 0) : 0, gun: Math.round(guns * (p.guns || 0) * 10) / 10, sh: cityShieldAt(p, spec.shield || 0) ? { own: 'def', down: false } : null, siege: 0, breach: 0 };
   for (const p of m.provs) war.armies.push({ id: nextId++, side: 'def', prov: p.id, men: Math.round(g * p.gar), post: p.id, cmdrs: p.id === m.capital ? (spec.defCmdrs || []).slice() : [] }); // the garrison's commanders hold the capital
+  // the garrison's field generators stand over its biggest posts that no city shield covers
+  let gens = spec.defGens || 0; for (const a of war.armies.filter(a => !war.provs[a.prov].sh).sort((x, y) => y.men - x.men)) { if (gens <= 0) break; a.gens = 1; a.genWk = -1; gens--; }
   return war;
 }
-// the guns and shield platforms of a province shoot down part of a landing on it
+// the guns of a province shoot down part of a landing on it
 export const skyToll = (war, prov) => { const pr = war.provs[prov], p = P(war, prov); if (pr.own === 'att') return 0;
-  return clamp(pr.gun * .12 + pr.shield * .05 + (p.kind === 'capital' ? .08 : 0) + pr.walls * .06, 0, .6); }; // a capital has its Sarissa batteries, and a drop onto walls comes down among the guns
-// The Rain: plan = [{ prov, troops, cmdrs? }]. Each landing loses its toll in the sky, then fights whatever stands
-// there. With { defer: true } the landing battles wait in war.pending, to be fought (settle) or auto-resolved (resolve).
+  return clamp(pr.gun * .12 + (p.kind === 'capital' ? .08 : 0) + pr.walls * .06, 0, .6); }; // a capital has its Sarissa batteries, and a drop onto walls comes down among the guns
+// The Rain: plan = [{ prov, troops, cmdrs?, gens? }]. Each landing loses its toll in the sky, then fights whatever stands
+// there; one on a province under an enemy city shield comes down outside it (a.outside) and attacks the next week. gens:
+// field generators that come down with it (set up the week after). With { defer: true } the landing battles wait in
+// war.pending, to be fought (settle) or auto-resolved (resolve).
 export function land(war, plan, rnd = Math.random, { defer = false } = {}) {
   ids(war);
   const out = [];
-  for (const { prov, troops, cmdrs } of plan) { if (!troops) continue; const rain = (cmdrs || []).some(c => c.t && c.t.includes('rain')), lost = Math.round(troops * skyToll(war, prov) * (rain ? .7 : 1));
-    const a = { id: nextId++, side: 'att', prov, men: troops - lost, landed: war.week, cmdrs: (cmdrs || []).slice() }; war.armies.push(a); war.land0 += troops; out.push({ prov, troops, lost });
-    war.log.push(`The Rain falls on ${P(war, prov).name}: ${troops.toLocaleString()} troops, ${lost.toLocaleString()} lost in the sky.`); }
+  const shut = new Set(plan.map(x => x.prov).filter(prov => shieldedAgainst(war, 'att', prov)));
+  for (const { prov, troops, cmdrs, gens } of plan) { if (!troops) continue; const rain = (cmdrs || []).some(c => c.t && c.t.includes('rain')), lost = Math.round(troops * skyToll(war, prov) * (rain ? .7 : 1));
+    const a = { id: nextId++, side: 'att', prov, men: troops - lost, landed: war.week, cmdrs: (cmdrs || []).slice() }; if (gens) { a.gens = gens; a.genWk = war.week; } if (shut.has(prov)) a.outside = true;
+    war.armies.push(a); war.land0 += troops; out.push({ prov, troops, lost, outside: shut.has(prov) });
+    war.log.push(`The Rain falls on ${P(war, prov).name}${shut.has(prov) ? ', outside its shield' : ''}: ${troops.toLocaleString()} troops, ${lost.toLocaleString()} lost in the sky.`); }
   for (const prov of new Set(plan.map(x => x.prov))) { merge(war, prov);
+    if (shut.has(prov)) continue; // outside the shield: they march on the city next week
     if (sideMen(war, 'att', prov) > 0 && sideMen(war, 'def', prov) > 0) { war.pending.push({ prov, kind: 'landing' }); if (!defer) resolve(war, prov, rnd); }
     else if (sideMen(war, 'att', prov) > 0) take(war, prov, 'att'); }
   merge(war); return out;
@@ -201,7 +274,8 @@ export function land(war, plan, rnd = Math.random, { defer = false } = {}) {
 function merge(war, only) { // armies of one side in one province march as one, with all their commanders
   const seen = new Map();
   for (const a of war.armies) { if (a.men <= 0 || (only && a.prov !== only)) continue; const k = a.side + ':' + a.prov, b = seen.get(k);
-    if (b) { b.men += a.men; a.men = 0; if (a.cmdrs && a.cmdrs.length) { b.cmdrs = [...(b.cmdrs || []), ...a.cmdrs]; a.cmdrs = []; } b.hungry = Math.max(b.hungry || 0, a.hungry || 0); } else seen.set(k, a); }
+    if (b) { b.men += a.men; a.men = 0; if (a.cmdrs && a.cmdrs.length) { b.cmdrs = [...(b.cmdrs || []), ...a.cmdrs]; a.cmdrs = []; } b.hungry = Math.max(b.hungry || 0, a.hungry || 0);
+      if (a.gens) { if (!b.gens) b.genWk = a.genWk; else b.genWk = Math.min(b.genWk ?? -1, a.genWk ?? -1); b.gens = (b.gens || 0) + a.gens; a.gens = 0; } b.outside = b.outside || a.outside; } else seen.set(k, a); }
   war.armies = war.armies.filter(a => a.men > 0);
 }
 // orders: (id, to, men?, cmdrIds?). men: split off that many and send them, the rest stay; cmdrIds: the commanders who
@@ -242,7 +316,7 @@ export function weekMoves(war, { ai = {}, orbit = true } = {}) {
   // movement: everyone moves at once; armies that pass each other on a road meet in the province they were bound for
   // two armies marching opposite ways down the same road meet on it: the one heading into the other's province stops there
   for (const a of war.armies) if (a.to) for (const b of war.armies) if (b.to && b.side !== a.side && b.prov === a.to && b.to === a.prov) { b.to = null; break; }
-  for (const a of war.armies) if (a.to) { a.prov = a.to; a.to = null; }
+  for (const a of war.armies) if (a.to) { a.prov = a.to; a.to = null; if (a.gens) a.genWk = war.week; } // a field generator is packed up to march
   merge(war);
   // battles wherever both sides stand; an unopposed army takes the province (a walled one by siege, below)
   for (const id of Object.keys(war.provs)) { const fa = sideMen(war, 'att', id), fd = sideMen(war, 'def', id);
@@ -259,8 +333,10 @@ export function weekEnd(war) {
   if (war.over) return war.over;
   for (const b of war.pending.slice()) resolve(war, b.prov); // a battle left neither fought nor resolved is auto-resolved
   merge(war);
-  // supply: hungry armies lose men (not with a Quartermaster); a cut-off garrison too, more slowly
-  for (const side of ['att', 'def']) { const ok = supplied(war, side); for (const a of war.armies) if (a.side === side && !ok.has(a.prov)) { const k = hasT(a, 'quarter') ? 0 : side === 'att' ? .1 : .05; a.men = Math.round(a.men * (1 - k)); a.hungry = (a.hungry || 0) + 1; } else if (a.side === side) a.hungry = 0; }
+  orbitalFire(war);
+  // supply: hungry armies lose men (not with a Quartermaster); a cut-off garrison too, more slowly. A Rain that came down
+  // outside a shield lives on what it brought for its first week.
+  for (const side of ['att', 'def']) { const ok = supplied(war, side); for (const a of war.armies) if (a.outside) a.outside = false; else if (a.side === side && !ok.has(a.prov)) { const k = hasT(a, 'quarter') ? 0 : side === 'att' ? .1 : .05; a.men = Math.round(a.men * (1 - k)); a.hungry = (a.hungry || 0) + 1; } else if (a.side === side) a.hungry = 0; }
   // recruitment: the defender raises men in the cities it still holds, the capital most
   const rec = war.recruit ?? (150 + 100 * war.barracks);
   const held = M(war).provs.filter(p => war.provs[p.id].own === 'def' && (p.kind === 'capital' || p.kind === 'city' || p.kind === 'port'));
@@ -299,15 +375,22 @@ function check(war) {
 // when it can be won (or nobody holds it), else wait for the next wave. Defender: the capital's garrison holds it; the
 // other posts gather where an enemy stack is too strong for one of them, and strike together where they can beat it.
 const distFrom = (war, from) => { const d = { [from]: 0 }, q = [from]; while (q.length) { const id = q.shift(); for (const n of neighbours(war.world, id)) if (d[n] == null) { d[n] = d[id] + 1; q.push(n); } } return d; };
+export const STAND = { strike: .7, sally: 1, breach: .6 }; // the garrison strikes where it has this chance of winning (PD: as aiPlanet defending would)
 export function standIn(war, side) {
   const out = [], cap = M(war).capital, mine = war.armies.filter(a => a.side === side && a.men > 0 && !a.to);
   const foe = side === 'att' ? 'def' : 'att', foeAt = id => sideMen(war, foe, id);
   if (side === 'att') {
     const goal = war.provs[cap].own !== 'att' ? cap : M(war).provs.filter(p => war.provs[p.id].own !== 'att').sort((x, y) => y.pop - x.pop)[0]?.id;
     if (!goal) return out; const dg = distFrom(war, goal);
+    // the stacks that would step into a province together (each one nearer the goal from it, none held in a fight)
+    const joint = n => mine.reduce((t, b) => t + (!foeAt(b.prov) && dg[n] < dg[b.prov] && reach(war, b).includes(n) ? b.men : 0), 0);
     for (const a of mine) {
       const here = power(war, 'att', a.prov, a.men), opts = reach(war, a);
-      const beat = n => { const fd = foeAt(n); return !fd || here > power(war, 'def', n, fd) * (war.provs[n].walls && fd ? .9 : 1.1); };
+      // a walled city is invested before it is stormed: judge it with its walls broken as a siege breaks them
+      const beat = n => { const fd = foeAt(n), pr = war.provs[n]; if (!fd) return true;
+        const wk = pr.walls && pr.own === 'def' ? WALL ** (pr.walls * (1 - Math.max(pr.breach || 0, STAND.breach))) / wallsK(war, P(war, n)) : 1;
+        const us = dg[n] < dg[a.prov] && !foeAt(a.prov) ? Math.max(here, power(war, 'att', n, joint(n))) : here; // together with the stacks that step in beside it
+        return us > power(war, 'def', n, fd) * wk * (pr.walls ? .9 : 1.1); };
       const step = opts.filter(n => dg[n] < dg[a.prov] && beat(n)).sort((x, y) => dg[x] - dg[y] || foeAt(x) - foeAt(y))[0];
       if (step) { out.push([a.id, step]); continue; }
       // blocked on the road: take an undefended province next door, keeping the stack together
@@ -319,12 +402,15 @@ export function standIn(war, side) {
     // strike together: every enemy stack that the posts next to it can beat, the weakest first
     const stacks = Object.keys(war.provs).filter(id => foeAt(id)).sort((x, y) => foeAt(x) - foeAt(y));
     for (const e of stacks) {
-      const pe = power(war, 'att', e, foeAt(e)), near = mine.filter(a => !sent.has(a) && reach(war, a).includes(e) && !bySea(war.world, a.prov, e));
+      // a city's post doesn't leave it to another enemy stack next door
+      const exposed = a => { const k = P(war, a.prov).kind; return a.prov !== cap && (k === 'city' || k === 'port') && neighbours(war.world, a.prov).some(n => n !== e && foeAt(n)); };
+      const pe = power(war, 'att', e, foeAt(e)), near = mine.filter(a => !sent.has(a) && reach(war, a).includes(e) && !bySea(war.world, a.prov, e) && !exposed(a));
       // the capital's garrison sallies with all it can spare: enough stays to hold the walls against the other stacks next
       // door (and never less than two in five)
-      const part = a => { if (a.prov !== cap) return a.men; const other = neighbours(war.world, cap).filter(n => n !== e).reduce((m, n) => Math.max(m, power(war, 'att', n, foeAt(n))), 0);
+      const part = a => { if (a.prov !== cap) return a.men; if (!STAND.sally) return 0; const other = neighbours(war.world, cap).filter(n => n !== e).reduce((m, n) => Math.max(m, power(war, 'att', n, foeAt(n))), 0);
         return Math.round(Math.max(0, Math.min(a.men * .6, a.men - other / Math.max(.01, native(war, cap, 'def') * war.defQ) * 1.1))); };
-      const pw = near.reduce((s, a) => s + part(a) * war.defQ, 0); if (pw > pe * 1.25) for (const a of near) { out.push(a.prov === cap ? [a.id, e, part(a)] : [a.id, e]); sent.add(a); }
+      const men = near.reduce((s, a) => s + part(a), 0) + sideMen(war, 'def', e); if (!men) continue;
+      if (1 - oddsOf(pe, power(war, 'def', e, men)) >= STAND.strike) for (const a of near) { const m = part(a); if (m <= 0) continue; out.push(m < a.men ? [a.id, e, m] : [a.id, e]); sent.add(a); }
     }
     // the rest: a post that can't hold against a stack next door falls back toward the capital and joins what is there
     const dc = distFrom(war, cap);
@@ -375,7 +461,7 @@ export function provMap(world, W, H, land) {
 export function forecast(spec, plan, n = 200) {
   let won = 0, weeks = 0, lost = 0;
   for (let k = 1; k <= n; k++) { let s = k * 7919 + 13; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-    const war = newWar(spec); land(war, plan, rnd);
+    const war = newWar(spec); land(war, plan, rnd); weekEnd(war); // the week of the Rain ends as in the campaign (orbital fire, supply, recruits)
     while (!war.over && war.week < 40) weekTick(war, { ai: { att: standIn, def: standIn }, rnd });
     if (war.over && war.over.won === 'att') won++; weeks += war.over ? war.over.week : 40; lost += war.land0 - menOf(war, 'att'); }
   return { win: won / n, weeks: weeks / n, lost: Math.round(lost / n) };

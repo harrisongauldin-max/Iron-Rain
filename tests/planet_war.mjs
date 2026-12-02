@@ -30,7 +30,7 @@ for (const [name, shares] of Object.entries(PLANS)) {
   let won = 0, weeks = 0, n = 0, lost = 0, maxW = 0;
   for (let s = 1; s <= seeds; s++) {
     const rnd = rng(s * 7919 + 13), war = PW.newWar(spec);
-    PW.land(war, shares.map(([prov, k]) => ({ prov, troops: Math.round(T * k) })), rnd);
+    PW.land(war, shares.map(([prov, k]) => ({ prov, troops: Math.round(T * k) })), rnd); PW.weekEnd(war);
     while (!war.over && war.week < 40) PW.weekTick(war, { ai: { att: PW.standIn, def: PW.standIn }, rnd });
     const o = war.over || { won: 'def', week: 40 };
     if (o.won === 'att') won++; weeks += o.week; n++; maxW = Math.max(maxW, o.week); lost += war.land0 - PW.menOf(war, 'att');
@@ -41,7 +41,7 @@ for (const [name, shares] of Object.entries(PLANS)) {
 // M2b: what the levies (decision 7) and a commander (decision 6) do to the AI's plan, and the fought-battle path
 { let lev = 0, wonC = 0; const C = { id: 'c', name: 'A Praetor', ar: 1.12, t: ['tactician'] };
   for (let s = 1; s <= seeds; s++) { const rnd = rng(s * 7919 + 13), war = PW.newWar(spec), sh = PLANS[AI_PLAN];
-    PW.land(war, sh.map(([prov, k], i) => ({ prov, troops: Math.round(T * k), cmdrs: i === 0 ? [C] : [] })), rnd);
+    PW.land(war, sh.map(([prov, k], i) => ({ prov, troops: Math.round(T * k), cmdrs: i === 0 ? [C] : [] })), rnd); PW.weekEnd(war);
     while (!war.over && war.week < 40) PW.weekTick(war, { ai: { att: PW.standIn, def: PW.standIn }, rnd });
     if (war.over && war.over.won === 'att') wonC++; lev += war.levied; }
   console.log(`\nwith a commander (+12% strength) on the main landing: ${(wonC / seeds * 100).toFixed(0)}% (without: ${(out[AI_PLAN].win * 100).toFixed(0)}%); levies raised, mean ${Math.round(lev / seeds)} troops a war`);
@@ -49,7 +49,7 @@ for (const [name, shares] of Object.entries(PLANS)) {
   const war = PW.newWar(spec); PW.land(war, [{ prov: 'ladon', troops: 3000 }], rng(5), { defer: true });
   const p0 = war.pending.length, sp = PW.battleSpec(war, 'ladon');
   PW.settle(war, 'ladon', { won: true, att0: sp.att.total, attLeft: sp.att.total * .8, def0: sp.def.men, defLeft: sp.def.men * .1 });
-  const fine = p0 === 1 && !war.pending.length && war.provs.ladon.own === 'att' && Math.abs(PW.menOf(war, 'att') - 2400) < 2 && sp.mode === 'drop' && sp.att.total === Math.round(3000 * 10 * war.attQ);
+  const fine = p0 === 1 && !war.pending.length && war.provs.ladon.own === 'att' && Math.abs(PW.menOf(war, 'att') - 2400) < 2 && sp.mode === 'drop' && sp.att.total === Math.round(3000 * 10 * PW.qual(war, 'att', 'ladon'));
   console.log(`a deferred landing, settled from a fought result: ${fine ? 'ok' : 'WRONG'} (pending ${p0}, Ladon ${war.provs.ladon.own}, legions ${PW.menOf(war, 'att')})`);
   if (!fine) process.exitCode = 1; }
 // M3-AI (the AI chat): aiPlanet against the stand-in, on both sides, under every plan above. The same seeds for all
@@ -61,7 +61,7 @@ if (PW.aiPlanet) { const aseeds = arg('aiseeds', 60), tot = { SS: 0, AS: 0, SA: 
   console.log(`\naiPlanet against the stand-in (${aseeds} wars a plan; attacker's wins: stand-in v stand-in · aiPlanet attacking · aiPlanet defending)`);
   for (const [name, shares] of Object.entries(PLANS)) { const r = {};
     for (const [k, att, def] of [['SS', PW.standIn, PW.standIn], ['AS', PW.aiPlanet, PW.standIn], ['SA', PW.standIn, (w, sd) => PW.aiPlanet(w, sd, { defend: true })]]) { let won = 0, wk = 0; // defending: switched on here, though the campaign keeps it off for now (AI_PLANET.defend)
-      for (let s = 1; s <= aseeds; s++) { const rnd = rng(s * 7919 + 13), war = PW.newWar(spec); PW.land(war, shares.map(([prov, k]) => ({ prov, troops: Math.round(T * k) })), rnd);
+      for (let s = 1; s <= aseeds; s++) { const rnd = rng(s * 7919 + 13), war = PW.newWar(spec); PW.land(war, shares.map(([prov, k]) => ({ prov, troops: Math.round(T * k) })), rnd); PW.weekEnd(war);
         while (!war.over && war.week < 40) PW.weekTick(war, { ai: { att, def }, rnd }); if (war.over && war.over.won === 'att') won++; wk += war.over ? war.over.week : 40; }
       r[k] = won / aseeds; r[k + 'w'] = wk / aseeds; tot[k] += won / aseeds; }
     n++; const fine = r.AS >= r.SS - .08 && r.SA <= r.SS + .08; if (!fine) aiOk = false;
