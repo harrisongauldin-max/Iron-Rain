@@ -151,7 +151,7 @@ function outcome(war, prov, won, lostA, lostD, p, how, genHit = false, rnd = Mat
 const other = side => side === 'att' ? 'def' : 'att';
 const sideMen = (war, side, prov) => war.armies.reduce((s, a) => s + (a.side === side && a.prov === prov ? a.men : 0), 0);
 function take(war, prov, side) { const pr = war.provs[prov]; if (pr.own === side) return; pr.own = side; pr.siege = 0; if (side === 'att') pr.gun = 0;
-  if (pr.sh && !pr.sh.down && pr.sh.own !== side) { pr.sh.own = side; war.log.push(`${P(war, prov).name}'s shield generator is taken: its shield now covers ${side === 'att' ? 'the legions' : 'the garrison'}.`); } }
+  if (pr.sh && !pr.sh.down && pr.sh.own !== side && cityLit(war, P(war, prov))) { pr.sh.own = side; pr.sh.taken = side === 'att'; war.log.push(`${P(war, prov).name}'s shield generator is taken: its shield now covers ${side === 'att' ? 'the legions' : 'the garrison'}.`); } }
 
 // ---------------------------------------------------------------- shields (claude/shields.md; Harrison, 17 and 24 Nov)
 // City shields: the world's Shield Array (spec.shield, its level: 1 the capital, 2 also the great city, 3 every city and
@@ -161,33 +161,28 @@ function take(war, prov, side) { const pr = war.provs[prov]; if (pr.own === side
 // no fire support against it. No Rain lands inside an enemy city shield: it comes down outside and attacks the next week.
 // A city's generator is one of the places to take in its field battle; held once by the side coming to take the
 // province, it is wrecked for the rest of the war; taking the province captures it.
-// The campaign (S-C) says who holds the orbit (war.orbitBy: 'att' | 'def' | null; by default the attacker while
-// war.orbit holds, else nobody) and how many of a side's shields are dark for want of He-3 (setDark).
+// The campaign (S-C, camp.js) says who holds the orbit (war.orbitBy: 'att' | 'def' | null; by default the attacker while
+// war.orbit holds, else nobody), which levels of the world's Shield Array are lit (war.shieldLit; the dark levels are
+// the least important cities'), and whether a side's field generators are dark for want of He-3 (war.dark[side]).
+// It reads gensUp (what it pays for) and gensHeld (what goes home after the war).
 export const SHIELD = { fire: .08, support: 1.2, capture: .4, genFall: .5 };
-const cityShieldAt = (p, L) => (L >= 1 && p.kind === 'capital') || (L >= 2 && p.kind === 'city') || (L >= 3 && p.kind === 'port');
-const SH_RANK = { capital: 3, city: 2, port: 1 };
+const SH_RANK = { capital: 1, city: 2, port: 3 }; // the Shield Array level that covers each kind of settlement
+const cityShieldAt = (p, L) => (SH_RANK[p.kind] || 9) <= L;
 export const orbitBy = war => war.orbitBy !== undefined ? war.orbitBy : war.orbit === false ? null : 'att';
-export function setDark(war, side, n) { (war.dark = war.dark || { att: 0, def: 0 })[side] = Math.max(0, n | 0); }
-// a side's shields in this war, in the order they go dark: field generators set up, then cities, the least important first
-export function shieldsOf(war, side) {
-  const gens = war.armies.filter(a => a.side === side && a.gens > 0 && war.week > (a.genWk ?? -1)).map(a => ({ kind: 'field', army: a.id, prov: a.prov, n: a.gens }));
-  const cities = M(war).provs.filter(p => { const pr = war.provs[p.id]; return pr.sh && !pr.sh.down && pr.sh.own === side && pr.own === side; })
-    .sort((x, y) => (SH_RANK[x.kind] || 0) - (SH_RANK[y.kind] || 0)).map(p => ({ kind: 'city', prov: p.id, n: 1 }));
-  return [...gens, ...cities];
-}
-// for the campaign's running costs (S-C): field generators set up, city shields running, and how many are dark
-export function shieldUpkeep(war, side) { let dark = (war.dark || {})[side] || 0, gens = 0, cities = 0, off = 0;
-  for (const x of shieldsOf(war, side)) for (let k = 0; k < x.n; k++) { if (dark > 0) { dark--; off++; } else if (x.kind === 'field') gens++; else cities++; }
-  return { gens, cities, dark: off, carried: war.armies.reduce((s, a) => s + (a.side === side && a.gens > 0 && war.week <= (a.genWk ?? -1) ? a.gens : 0), 0) }; }
-function darkSet(war, side) { let n = (war.dark || {})[side] || 0; const out = new Set(); if (!n) return out;
-  for (const x of shieldsOf(war, side)) { if (n <= 0) break; if (x.kind === 'field') { n -= x.n; out.add('a' + x.army); } else { n--; out.add('p' + x.prov); } } return out; }
+// field generators set up (running, unless war.dark[side]) and held (set up or packed), for the campaign's books
+export const gensUp = (war, side) => war.armies.reduce((n, a) => n + (a.side === side && a.gens > 0 && war.week > (a.genWk ?? -1) ? a.gens : 0), 0);
+export const gensHeld = (war, side) => war.armies.reduce((n, a) => n + (a.side === side && a.gens > 0 ? a.gens : 0), 0);
+// is a city shield lit? The world's own by the Array's lit level; one the legions have taken runs on their own power
+const cityLit = (war, p) => { const pr = war.provs[p.id]; return !!pr.sh && !pr.sh.down && (pr.sh.own === 'att' ? !!pr.sh.taken : cityShieldAt(p, war.shieldLit ?? war.shieldL ?? 0)); };
 // what covers a side's men in a province: 'city' (its own city shield), 'field' (a field generator set up there), or null
 export function coverOf(war, side, prov) {
-  const pr = war.provs[prov], dark = (war.dark || {})[side] ? darkSet(war, side) : null;
-  if (pr.sh && !pr.sh.down && pr.sh.own === side && pr.own === side && !(dark && dark.has('p' + prov))) return 'city';
-  for (const a of war.armies) if (a.side === side && a.prov === prov && a.gens > 0 && war.week > (a.genWk ?? -1) && !(dark && dark.has('a' + a.id))) return 'field';
+  const pr = war.provs[prov];
+  if (pr.sh && pr.sh.own === side && pr.own === side && cityLit(war, P(war, prov))) return 'city';
+  if (!(war.dark && war.dark[side])) for (const a of war.armies) if (a.side === side && a.prov === prov && a.gens > 0 && war.week > (a.genWk ?? -1)) return 'field';
   return null;
 }
+// the city shields standing over a side's provinces (for the panels)
+export const cityShields = (war, side) => M(war).provs.filter(p => coverOf(war, side, p.id) === 'city').map(p => p.id);
 // an enemy city shield over the province keeps a Rain out
 export const shieldedAgainst = (war, side, prov) => { const pr = war.provs[prov]; return pr.own !== side && coverOf(war, pr.own, prov) === 'city'; };
 // fire support: the side holding the orbit fights at ×1.2 where the province's holder has no shield over it
@@ -240,14 +235,14 @@ let nextId = 1;
 const ids = war => { for (const a of war.armies) if (a.id >= nextId) nextId = a.id + 1; };
 export function newWar(spec) {
   const m = MAPS[spec.world]; if (!m) return null;
-  const war = { world: spec.world, by: spec.by, def: spec.def, week: 0, provs: {}, armies: [], log: [], battles: [], over: null, orbit: true,
+  const war = { world: spec.world, shieldL: spec.shield || 0, by: spec.by, def: spec.def, week: 0, provs: {}, armies: [], log: [], battles: [], over: null, orbit: true,
     attQ: spec.attQ || 1, defQ: clamp((spec.loyalty ?? 50) + 30, 40, 130) / 80 * TUNE.def, // a loyal garrison fights harder, on its own ground
     barracks: spec.barracks || 0, recruit: spec.recruit ?? null, land0: 0, loyalty: spec.loyalty ?? 50, pending: [], cmdrLost: [], levied: 0 };
   const g = spec.garrison, guns = spec.gun || 0, fort = spec.fort || 0;
-  for (const p of m.provs) war.provs[p.id] = { own: 'def', walls: p.walls ? Math.max(0, fort - (p.walls - 1)) + (p.kind === 'capital' ? 1 : 0) : 0, gun: Math.round(guns * (p.guns || 0) * 10) / 10, sh: cityShieldAt(p, spec.shield || 0) ? { own: 'def', down: false } : null, siege: 0, breach: 0 };
+  for (const p of m.provs) war.provs[p.id] = { own: 'def', walls: p.walls ? Math.max(0, fort - (p.walls - 1)) + (p.kind === 'capital' ? 1 : 0) : 0, gun: Math.round(guns * (p.guns || 0) * 10) / 10, sh: SH_RANK[p.kind] ? { own: 'def', down: false } : null, siege: 0, breach: 0 };
   for (const p of m.provs) war.armies.push({ id: nextId++, side: 'def', prov: p.id, men: Math.round(g * p.gar), post: p.id, cmdrs: p.id === m.capital ? (spec.defCmdrs || []).slice() : [] }); // the garrison's commanders hold the capital
   // the garrison's field generators stand over its biggest posts that no city shield covers
-  let gens = spec.defGens || 0; for (const a of war.armies.filter(a => !war.provs[a.prov].sh).sort((x, y) => y.men - x.men)) { if (gens <= 0) break; a.gens = 1; a.genWk = -1; gens--; }
+  let gens = spec.defGens || 0; for (const a of war.armies.filter(a => coverOf(war, 'def', a.prov) !== 'city').sort((x, y) => y.men - x.men)) { if (gens <= 0) break; a.gens = 1; a.genWk = -1; gens--; }
   return war;
 }
 // the guns of a province shoot down part of a landing on it
