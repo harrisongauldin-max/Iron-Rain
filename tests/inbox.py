@@ -19,6 +19,23 @@ CHROME = os.environ.get('IR_CHROME', '/usr/bin/google-chrome')
 ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
 def launch(p): return p.chromium.launch(executable_path=CHROME, headless=True, args=ARGS) if os.path.exists(CHROME) else p.chromium.launch(headless=True, args=ARGS)
 FAILS = []
+
+# T1: GitHub's runners draw a frame every second or so, and a card or the briefing can open late. Each step below
+# waits on what it should change, not a fixed time, closes any open modal before a key press, and presses again if
+# the press was swallowed.
+async def until(pg, js, ms=20000):
+    try: await pg.wait_for_function(js, timeout=ms); return True
+    except Exception: return False
+async def no_modal(pg):
+    for _ in range(10):
+        if await pg.evaluate("()=>{const m=document.getElementById('smodal'); return !m || m.classList.contains('hide')}"): return
+        await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
+async def press_until(pg, key, js, tries=3):
+    for _ in range(tries):
+        await no_modal(pg); await pg.mouse.move(800, 450); await pg.keyboard.press(key)
+        if await until(pg, js, 10000): return True
+    return False
+
 def check(ok, what):
     print(('ok    ' if ok else 'FAIL  ') + what)
     if not ok: FAILS.append(what)
@@ -46,14 +63,16 @@ async def main():
         b = await launch(p)
         pg = await b.new_page(viewport={'width': 1600, 'height': 900})
         pg.on('pageerror', lambda e: errs.append('PAGEERROR: ' + str(e)[:300]))
-        await pg.goto(URL); await pg.wait_for_timeout(3500)
-        await pg.evaluate("()=>document.querySelector('[data-mode=camp]').click()"); await pg.wait_for_timeout(300)
-        await pg.evaluate("()=>document.getElementById('start').click()"); await pg.wait_for_timeout(4500)
+        if os.environ.get('IR_SLOW'):  # emulate a slow runner: IR_SLOW=6 runs the page's CPU 6 times slower
+            cdp = await pg.context.new_cdp_session(pg); await cdp.send('Emulation.setCPUThrottlingRate', {'rate': float(os.environ['IR_SLOW'])})
+        await pg.goto(URL); await until(pg, "()=>!!(document.getElementById('start') || {}).onclick", 90000)  # main.js has wired the menu
+        await pg.evaluate("()=>document.querySelector('[data-mode=camp]').click()"); await until(pg, "()=>document.body.classList.contains('mcamp')", 10000)
+        await pg.evaluate("()=>document.getElementById('start').click()"); await until(pg, "()=>window.__CAMP && window.__CAMP.C && window.__CAMP.C.on && !!document.getElementById('smodal') && !!document.getElementById('sfeed')", 60000)
         try:  # on a slow machine the briefing opens after the fixed wait; wait for it, so it is closed before the keys below
             await pg.wait_for_function("()=>window.__CAMP && window.__CAMP.C.on && !document.getElementById('smodal').classList.contains('hide')", timeout=30000)
         except Exception: pass
         for _ in range(4):
-            if await pg.evaluate("()=>document.getElementById('smodal').classList.contains('hide')"): break
+            if await pg.evaluate("()=>{const m=document.getElementById('smodal'); return !m || m.classList.contains('hide')}"): break
             await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
         await pg.mouse.move(800, 450)
 
@@ -68,7 +87,8 @@ async def main():
           K.note('Enemy fleet Ash Armada (The Society Remnant) has reached our capital!', 'bad', cap);
           K.note('Our capital is under siege!', 'bad', cap);
 }""")
-        await pg.keyboard.press('l'); await pg.wait_for_timeout(200); await pg.keyboard.press('l'); await pg.wait_for_timeout(400)  # the list toggles redraw the map panels
+        await press_until(pg, 'l', "()=>window.__CAMP.V.list"); await press_until(pg, 'l', "()=>!window.__CAMP.V.list")  # the list toggles redraw the map panels
+        await until(pg, "()=>document.querySelectorAll('#sfeed .frow.ib-now').length>=2 && /to decide/.test(document.getElementById('sfeed').innerText)")
         f = await pg.evaluate("""()=>{const el=document.getElementById('sfeed'); return {txt:el.innerText, now:el.querySelectorAll('.frow.ib-now').length, ok:el.querySelectorAll('.ibok').length,
           first:(el.querySelector('.frow')||{}).className||'', open:el.classList.contains('open'), urgent:el.classList.contains('urgent'),
           rail:(document.querySelector('#srail [data-a=feed]')||{}).className||'', railTxt:(document.querySelector('#srail [data-a=feed]')||{}).innerText||''}}""")
@@ -78,20 +98,21 @@ async def main():
         check('to decide' in f['txt'] and f['urgent'], 'folded: the "to decide" count and the red rim')
         check('pend' in f['rail'], 'the rail marks the Inbox while something waits')
         n0 = await pg.evaluate("async()=>(await import('./js/inbox.js')).counts().now")
-        await pg.evaluate("()=>document.querySelector('#sfeed .ibok').click()"); await pg.wait_for_timeout(300)
+        await pg.evaluate("()=>document.querySelector('#sfeed .ibok').click()")
+        await until(pg, f"async()=>(await import('./js/inbox.js')).counts().now==={n0 - 1}", 10000)
         n1 = await pg.evaluate("async()=>(await import('./js/inbox.js')).counts().now")
         check(n1 == n0 - 1, f'✓ moves a row out of decide now ({n0} → {n1})')
-        await pg.keyboard.press('r'); await pg.wait_for_timeout(400)
+        await press_until(pg, 'r', "()=>{const el=document.getElementById('sfeed'); return el.classList.contains('open') && el.querySelectorAll('.ibh').length===3}")
         o = await pg.evaluate("()=>{const el=document.getElementById('sfeed'); return {open:el.classList.contains('open'), heads:[...el.querySelectorAll('.ibh')].map(h=>h.dataset.ibf), rec:el.querySelectorAll('.frow.ib-record').length}}")
         check(o['open'] and o['heads'] == ['now', 'week', 'record'] and o['rec'] >= 1, f"open (R): the three sections ({o})")
-        await pg.evaluate("()=>document.querySelector('#sfeed [data-ibf=record]').click()"); await pg.wait_for_timeout(300)
-        try: await pg.wait_for_function("()=>document.querySelectorAll('#sfeed .frow.ib-record').length===0", timeout=5000)  # slow machines redraw later
-        except Exception: pass
+        await until(pg, "()=>!!document.querySelector('#sfeed [data-ibf=record]')", 10000)
+        await pg.evaluate("()=>{const h=document.querySelector('#sfeed [data-ibf=record]'); if(h) h.click();}")
+        await until(pg, "()=>document.querySelectorAll('#sfeed .frow.ib-record').length===0")
         rec = await pg.evaluate("()=>document.querySelectorAll('#sfeed .frow.ib-record').length")
         check(rec == 0, 'a section folds on a click')
         go = await pg.evaluate("()=>{const r=document.querySelector('#sfeed .frow[data-go] .fm'); if(!r) return null; const id=r.parentElement.dataset.go; r.click(); const s=window.__CAMP.V.sel; return [id, s&&s.w];}")
         check(go and go[0] == go[1], f'clicking a row selects its world ({go})')
-        await pg.keyboard.press('r'); await pg.wait_for_timeout(300)
+        await press_until(pg, 'r', "()=>!document.getElementById('sfeed').classList.contains('open')")
         # an ordinary week ends through the End button with the inbox in place
         await pg.evaluate("()=>document.querySelector('[data-a=end]').click()")
         t0 = await pg.evaluate("()=>window.__CAMP.C.turn")

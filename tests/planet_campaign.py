@@ -7,7 +7,7 @@ What it does: the Republic (the player) holds Darrow's siege of Mercury until th
 legate's plan (K.ironRain). From then on the war runs with the campaign weeks: the player's armies follow the legate's
 plan (no orders given), the Remnant's follow the AI's. The player's planet battles in C.planetBattles are settled the
 way the battle list would: the first one from a fought result (K.settlePlanet), the rest auto-resolved
-(K.resolvePlanet). Two weeks into the war the campaign is saved (save.js snapshot), and loaded back (stratview
+(K.resolvePlanet). A week into the war (after its first marches) the campaign is saved (save.js snapshot), and loaded back (stratview
 loadCampaign), and the war must come back the same. After the Rain the player's power is handed to the campaign AI,
 and the campaign runs on to the last week.
 
@@ -123,7 +123,7 @@ RUN_JS = """async([TURNS])=>{
   for (let t=0; t<TURNS && C.turn<TURNS+1 && !C.over; t++) {
     const war=W().war;
     if (war) { const y=EC.yieldOf(W(), 1); share.push({share:+(war.share??1).toFixed(2), wk:war.week}); }
-    if (war && war.week>=2 && !saved) {
+    if (war && war.week>=1 && !saved) { // a week into the war: some wars are won in three weeks
       const before=JSON.stringify(war), txt=SV.snapshot(); SVW.loadCampaign(SV.parse(txt)); document.querySelectorAll('#smodal').forEach(m=>m.classList.add('hide'));
       const C2=window.__CAMP.C, after=JSON.stringify(C2.worlds.mercury.war); saved=true; out.save={week:war.week, same: before===after, size: txt.length};
       if (before!==after) out.fails.push('the war changed across save and load');
@@ -132,7 +132,7 @@ RUN_JS = """async([TURNS])=>{
     const w=W(); if (!w.war && (C.planetWars||[]).length>wars0 && !out.end) { const e=C.planetWars.at(-1); out.end={...e, owner:w.owner, garrison:w.garrison}; }
   }
   out.turn=C.turn; out.over=C.over||null; out.share=share; out.wars=C.planetWars||[];
-  if (!saved) out.fails.push('the war never reached its second week, so no mid-war save');
+  if (!saved) out.fails.push('the war never reached its first week of marches, so no mid-war save');
   if (!out.end) out.fails.push('the war never ended'); else {
     if (out.end.weeks<2) out.fails.push('the war was over in under two weeks');
     if (out.end.won==='att' && out.end.owner!==me) out.fails.push('the legions won but Mercury is not ours');
