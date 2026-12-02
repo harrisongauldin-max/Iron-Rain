@@ -3,7 +3,7 @@
 // the war leaves it and jumps with what you do; every number here can be explained, part by part. Each power passes
 // laws through its own body. Between the powers: opinions that remember, war goals, and peace bought item by item
 // with war score: worlds, prisoners, yards, alliances, tribute, a captured ruler.
-import { C, note, hostile, relOf, setRel, BLOC_NAME, CAPITAL, fleetsAt, fleetStr, declareWar, travel, chron, human, nearDead, runaway } from './camp.js';
+import { C, note, hostile, relOf, setRel, BLOC_NAME, CAPITAL, fleetsAt, fleetStr, declareWar, travel, chron, human, nearDead, runaway, mileOn, patience, mileEnd, MILE } from './camp.js';
 import * as CM from './command.js';
 import * as EC from './economy.js';
 import * as RU from './rulers.js';
@@ -164,6 +164,7 @@ export function proposeLaw(f, id, repeal) { const e = canPropose(f, id, repeal);
 // ---------------------------------------------------------------- motions: the Senate's, and every power's laws
 export const MOTIONS = {
   recall:   { name: 'Recall the ArchImperator', desc: 'Darrow attacked Mercury against the Senate’s vote. The motion would relieve him of command for eight weeks and call him home to answer for it.', against: true },
+  endwar:   { name: 'End the war for Mercury', desc: 'The Senate has lost patience with the siege: the motion would end the war for Mercury and bring the legions home. The government can defy it once.', against: true },
   armistice:{ name: 'Accept the armistice', desc: 'Take the peace the Remnant offers: twelve weeks of truce with the Society.', against: true },
   budget:   { name: 'Cap the fleet', desc: 'Hold the navy to what the Republic can afford: naval capacity −20% for ten weeks.', against: true },
   legions:  { name: 'Fund new legions', desc: 'Raise and pay for new legions: +4,000 manpower.', against: false, call: true },
@@ -179,6 +180,7 @@ export const totalVotes = f => GROUPS[f].groups.reduce((a, g) => a + g.w, 0);
 export function leanOf(f, g, k) {
   const M = motionDef(f, k); if (!M) return 0;
   if (M.law) { const st = M.law.stance[g.id] || 0; return 50 + (M.repeal ? -st : st) * 3 + (g.sat - 50) * .4; }
+  if (k === 'endwar') return (100 - g.sat) * .5 + (100 - patience(f)) * .6 + ({ vox: 10, mod: 5 }[g.id] || 0); // G14: a tired Senate votes to end it
   return (M.against ? (100 - g.sat) : g.sat) + (k === 'recall' ? ({ vox: 25, mod: 15 }[g.id] || 0) : 0);
 }
 const yesOf = (f, k) => { let yes = 0; for (const g of groupsOf(f)) if (leanOf(f, g, k) > 50) yes += defOf(f, g.id).w; return yes; };
@@ -198,8 +200,11 @@ function resolveVote(f) {
   if (human(f)) { if (passed && D.against) { C.pendingVote = out; return out; } applyMotion(f, M.k, passed, false); note(`The Senate votes ${yes}–${tot - yes}: ${D.name} ${passed ? 'passes' : 'fails'}.`, passed ? (D.against ? 'bad' : 'good') : '', null); return out; }
   applyMotion(f, M.k, passed, passed && D.against && rnd() < .5); return out;
 }
+// G14: the end-the-war motion can be defied only once
+export const canDefy = (f, mk) => !(mk === 'endwar' && C.mile && C.mile.defiedEnd);
 export function applyMotion(f, mk, passed, defy) {
   if (!passed) return;
+  if (mk === 'endwar') { C.mile = C.mile || {}; if (defy && !C.mile.defiedEnd) C.mile.defiedEnd = C.turn; else { defy = false; mileEnd('senate'); } }
   if (defy) { C.pol[f].defied++; react(f, 'defy'); if (f === C.player) note(`The government defies the Senate on “${MOTIONS[mk].name}”. The Senate rages; the Vox Populi take to the streets.`, 'bad', null, { title: 'Defiance', kind: 'war' }); for (const w of Object.values(C.worlds)) if (w.owner === f) EC.jolt(w, -3); if (C.rulers && C.rulers[f]) C.rulers[f].legit = Math.max(0, C.rulers[f].legit - 6); return; }
   if (mk === 'recall') { const d = C.cmdrs.find(c => c.owner === f && c.name.startsWith('Darrow')); if (d && d.state === 'fleet') { const fl = C.fleets.find(x => x.id === d.fleet); if (fl) CM.relieve(fl); } if (d && d.state !== 'dead' && d.state !== 'captured') { d.state = 'recalled'; d.recall = 8; } if (f === C.player) note('Darrow is recalled to Luna to answer to the Senate. He will be out of command for eight weeks.', 'bad'); }
   if (mk === 'armistice') { const o = 'soc'; if (hostile(f, o)) makePeace(f, o, 12); }
@@ -209,6 +214,10 @@ export function applyMotion(f, mk, passed, defy) {
 }
 function senateTick(f) {
   const r = resolveVote(f);
+  // G14: the Senate moves to end the war for Mercury when its patience runs below 40, or a Rain is thrown back; not
+  // again within 4 weeks of the last vote
+  if (f === 'rep' && mileOn() && !(C.mile && C.mile.end) && (!C.motion[f] || C.motion[f].k !== 'endwar')) { const M = C.mile = C.mile || {};
+    if ((patience(f) < MILE.patience || (M.rainBackT != null && C.turn - M.rainBackT <= 1)) && (M.endVoteT == null || C.turn - M.endVoteT >= 4)) { M.endVoteT = C.turn; callVote(f, 'endwar', 2); } }
   if (!C.motion[f] && C.turn % 9 === 4) {
     const s = supportOf(f), w = atWarWith(f).length;
     const k = s < 40 && w ? 'budget' : s > 62 ? (rnd() < .5 ? 'legions' : 'powers') : rnd() < .5 ? 'legions' : 'budget';

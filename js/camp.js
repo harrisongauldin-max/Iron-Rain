@@ -202,6 +202,34 @@ export const navalMul = f => { const c = navalCap(f), u = navalUsed(f); return u
 // He-3 keeps the fleets (upkeep), food feeds the armies, manpower crews and trains, alloy builds; influence stays for
 // politics and research for the tech tree. Ore, ordnance and rare metals are gone: anything still priced in them
 // (an old save, a card, another chat's code) is read as alloy, ore 1:1, ordnance 3:1 and rare metals 1:5.
+// ---------------------------------------------------------------- G14: the milestone (the Doc "Iron Rain — First milestone spec")
+// The Republic's own opening is the milestone: take Mercury by the end of week 16, before the Senate ends the war. The
+// Senate's patience falls with war weariness, defied votes and a Rain thrown back; under 40, or when a Rain is thrown
+// back, it moves to end the war (politics.js 'endwar'), which the government can defy once. C.mile records the end:
+// { end: 'win' | 'clock' | 'senate', t }. After it, play goes on, but the milestone is over (G12 shows its screen).
+export const MILE = { weeks: 16, world: 'mercury', patience: 40, defyCost: 15, rainBack: 25 };
+export const mileOn = () => C.player === 'rep' && (!C.start || C.start.id === 'virginia' || C.start.id === 'darrow') && !!C.fac.rep && C.fac.rep.alive; // the Sovereign's and the Reaper's starts; Sevro answers to no Senate
+export function patience(f = 'rep') {
+  const M = C.mile || {}, def = (C.pol && C.pol[f] && C.pol[f].defied) || 0;
+  return clamp(100 - ((C.weary && C.weary[f]) || 0) - MILE.defyCost * def - MILE.rainBack * (M.rainsBack || 0), 0, 100);
+}
+export function milestone() {
+  const M = C.mile || {}; return { on: mileOn(), week: C.turn, of: MILE.weeks, left: Math.max(0, MILE.weeks - C.turn + 1), patience: Math.round(patience()), threshold: MILE.patience, defiedEnd: !!M.defiedEnd, end: M.end || null };
+}
+export function mileEnd(kind) {
+  C.mile = C.mile || {}; if (C.mile.end) return; C.mile.end = { kind, t: C.turn };
+  const msg = { win: `Mercury is ours in week ${C.turn}. Heliopolis has fallen, and the Senate can no longer call it folly. The milestone is won.`,
+    clock: `Week ${MILE.weeks} has passed and Mercury still holds. The Senate ends the siege and calls the legions home. The milestone is lost; the war may go on.`,
+    senate: 'The Senate has voted to end the war for Mercury, and this time the government cannot defy it. The milestone is lost; the war may go on.' }[kind];
+  note(msg, kind === 'win' ? 'gold' : 'bad', MILE.world, { title: kind === 'win' ? 'Mercury falls' : 'The war for Mercury ends', kind: 'war' });
+  chron('war', kind === 'win' ? `The Republic takes Mercury in week ${C.turn}.` : kind === 'clock' ? 'The siege of Mercury runs out of time.' : 'The Senate ends the war for Mercury.', MILE.world, 'rep');
+}
+// the end of each week: the win, and the clock
+function mileTick() {
+  if (!mileOn() || (C.mile && C.mile.end)) return;
+  if (C.worlds[MILE.world] && C.worlds[MILE.world].owner === 'rep') return mileEnd('win');
+  if (C.turn >= MILE.weeks) mileEnd('clock'); // the end of week 16
+}
 export const UPKEEP = .05;      // a hull's keep in He-3 a week, as a share of its value (0.6% before E1)
 export const ARMY_FOOD = 200;   // men an army feeds on one food a week
 export const SOC_HE = 8000;     // decision 26: the Society's old reserves at Venus; its income is low
@@ -1110,6 +1138,7 @@ function warOver(w, war) {
   } else {
     w.garrison = Math.max(200, PW.menOf(war, 'def'));
     const back = Math.round(o.withdrawn || 0), fl = back ? fleetsAt(w.id, war.by).sort((a, b) => fleetStr(b) - fleetStr(a))[0] : null;
+    if (war.by === 'rep' && w.id === MILE.world && mileOn()) { C.mile = C.mile || {}; C.mile.rainsBack = (C.mile.rainsBack || 0) + 1; C.mile.rainBackT = C.turn; } // G14: a Rain thrown back tries the Senate's patience
     if (fl) { fl.legions = (fl.legions || 0) + back; fl.gens = (fl.gens || 0) + gensHeld(war, 'att'); } // S-C: generators come back up with the legions
     w.gens = (w.gens || 0) + gensHeld(war, 'def');
     note(`The war for ${nm} is lost for ${BLOC_NAME[war.by]}: ${o.why}${back ? fl ? ` ${back.toLocaleString()} troops are taken back aboard ${fl.name}.` : ` No fleet holds the orbit: the ${back.toLocaleString()} troops left are lost.` : ''}`, war.by === me ? 'bad' : war.def === me ? 'good' : '', w.id, war.by === me || war.def === me ? { title: `${nm} holds`, kind: 'rain' } : null);
@@ -1169,7 +1198,7 @@ export function finishTurn() {
     supWeek(fl); // E1-S
   }
   for (const id in recom) note(`${recom[id]} prize hull${recom[id] === 1 ? '' : 's'} recommissioned at ${bodyOf(id).name}: crewed from our manpower, refitted with our alloy. In service.`, 'good', id);
-  EC.govTick(); EC.treasuryTick(); /* E1-S: the supply bar replaces CM.attrition() */ CM.wearyTick(); CM.cmdrTick(); RU.tick(); P.tick(); AG.tick(); ST.tick(); CQ.tick(); SR.tick(); QS.tick(); wreckTick();
+  EC.govTick(); EC.treasuryTick(); /* E1-S: the supply bar replaces CM.attrition() */ CM.wearyTick(); mileTick(); /* G14 */ CM.cmdrTick(); RU.tick(); P.tick(); AG.tick(); ST.tick(); CQ.tick(); SR.tick(); QS.tick(); wreckTick();
   for (const f of ['rep', 'soc', 'rim']) {
     foldOld(C.fac[f].res); // E1: salvage and old code paths still pay in ore and ordnance
     shieldPower(f); // S-C: the shields the He-3 can't pay for go dark, or light again
@@ -1476,10 +1505,10 @@ const threatObjs = f => f !== C.player ? [] : (C.threats || []).map(th => ({ id:
 // depots), sparing flagships and moonBreakers, until the keep it saves covers `need` a week. Returns the He-3 saved
 function aiLayUp(f, need) {
   let saved = 0; const L = [];
-  // hulls in its own ports go first; then, if that isn't enough, hulls anywhere not under way (paid off where they lie)
-  for (const fl of C.fleets) if (fl.owner === f && !fl.transit && !fl.engage) { const home = C.worlds[fl.at] && C.worlds[fl.at].owner === f; for (const s of fl.ships) if (s.t !== 'moonbreaker' && !s.flag) L.push({ fl, s, home, v: (defsOf(f)[s.t] || {}).value || 50 }); }
-  L.sort((a, b) => (b.home - a.home) || a.v - b.v);
-  for (const x of L) { if (saved >= need) break; const u0 = upkeep(x.fl); x.fl.ships = x.fl.ships.filter(s => s !== x.s); if (x.home) C.fac[f].res.alloy = (C.fac[f].res.alloy || 0) + scrapValue(f, x.s).alloy; saved += u0 - upkeep(x.fl); }
+  // hulls in its own ports go first; then, if that isn't enough, hulls anywhere (their crews paid off where they lie)
+  for (const fl of C.fleets) if (fl.owner === f && !fl.engage) { const home = !fl.transit && C.worlds[fl.at] && C.worlds[fl.at].owner === f ? 2 : fl.transit ? 0 : 1; for (const s of fl.ships) if (s.t !== 'moonbreaker' && !s.flag) L.push({ fl, s, home, v: (defsOf(f)[s.t] || {}).value || 50 }); }
+  L.sort((a, b) => (b.home - a.home) || a.v - b.v); // in port first, then at anchor elsewhere, then under way
+  for (const x of L) { if (saved >= need) break; const u0 = upkeep(x.fl); x.fl.ships = x.fl.ships.filter(s => s !== x.s); if (x.home === 2) C.fac[f].res.alloy = (C.fac[f].res.alloy || 0) + scrapValue(f, x.s).alloy; saved += u0 - upkeep(x.fl); }
   for (const fl of C.fleets.filter(fl => fl.owner === f && !fl.ships.length)) { CM.relieve(fl, true); C.fleets = C.fleets.filter(o => o !== fl); }
   return saved;
 }
