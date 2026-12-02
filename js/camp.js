@@ -88,7 +88,7 @@ export function newCampaign(player, difficulty = 1, start = null, opts = {}) {
   C.senateHold = { world: 'mercury' }; // Iron Gold: two days before the Rain, the Senate voted to hold the siege and not spend the legions
   EC.setupEconomy(); TE.setupTech(); P.setupPolitics(); AG.setupAgents(); ST.setupStory();
   C.fac.soc.res.he += 1600; // the Imperial reserve on Venus
-  CM.setupCommanders(); CM.setupHeir(); RU.setupRulers(); C.engage = []; C.intel = {}; C.classes = {}; for (const f of ['rep', 'soc', 'rim']) TE.classesOf(f); SR.apply(player, start, opts || {}); IN.scanAll();
+  CM.setupCommanders(); CM.setupHeir(); RU.setupRulers(); C.engage = []; C.intel = {}; C.classes = {}; for (const f of ['rep', 'soc', 'rim']) TE.classesOf(f); SR.apply(player, start, opts || {}); TE.tasteInit(player); /* G15 */ IN.scanAll();
   snapshot(); C._own = Object.fromEntries(Object.values(C.worlds).map(w => [w.id, w.owner]));
   chron('start', 'Week 1, 753 PCE. The Republic besieges Mercury; the Ash Lord lies dying on Venus; the Rim keeps the peace of Ilium.', 'mercury', 'rep');
   note(SR.opening() || 'Week 1, 753 PCE, the tenth year of the war. The Republic’s legions fight for Mercury. On Venus the Ash Lord lies ailing, and Atalantia commands in his name. The Rim keeps its peace with the Republic, and watches from Io.', 'gold');
@@ -1641,5 +1641,5 @@ function aiTurn(f) {
 // the AI keeps its court in hand: honours for the unhappiest group when it can spare the influence
 function aiCourt(f) { const r = C.fac[f].res, G = P.groupsOf(f); if (!G.length || r.inf < 80) return; const g = G.slice().sort((a, b) => a.sat - b.sat)[0]; if (g.sat < 35) P.honour(f, g.id);
   // influence piling up past what the court can use goes to the factions: a rich court buys favour until it is spent down
-  for (let k = 0; k < 6 && r.inf > EC.STORE.inf * .7; k++) { const h = G.slice().sort((a, b) => a.sat - b.sat)[0]; if (h.sat >= 95 || P.honour(f, h.id)) break; } }
+  for (let k = 0; k < 8 && r.inf > EC.STORE.inf * .6; k++) { const h = G.slice().sort((a, b) => a.sat - b.sat)[0]; if (h.sat >= 100 || P.honour(f, h.id)) break; } }
 const frontier = w => Object.values(C.worlds).some(o => hostile(o.owner, w.owner) && o.owner !== 'neu' && travel(o.id, w.id) <= 3);

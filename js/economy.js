@@ -288,7 +288,7 @@ export const STORE = { he: 15000, alloy: 15000, inf: 1000, sci: 1e9, man: 250000
 // instead of climbing all war (the Rim held 58k He-3 at week 60 on 16 Nov)
 export const SPOIL = .15;
 // E1: He-3 no longer builds anything, so a power at peace with a full treasury piles it up; above the store it goes 30% a week
-export const SPOIL_K = { he: .3 };
+export const SPOIL_K = { he: .3, inf: .3 }; // influence too: past the store, a court's favours are spent faster than they're earned
 export function spoil(f) { const r = C.fac[f].res; let lost = 0; for (const k in STORE) if (r[k] > STORE[k]) { const x = (r[k] - STORE[k]) * (SPOIL_K[k] || SPOIL); r[k] -= x; if (k === 'he' || k === 'alloy') lost += x; }
   C.graft = C.graft || {}; C.graft[f] = lost; if (lost > 0) r.inf = Math.max(0, r.inf - lost / 500); } // hoards rot, and the skimming makes enemies at court
 

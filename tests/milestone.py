@@ -9,6 +9,8 @@ On fresh Republic campaigns (the game's own opening):
   - the Senate: with weariness past 60 its patience falls under 40 and it moves to end the war; the first time the
     government may defy it (patience falls again), the second time defiance is refused and the milestone ends 'senate';
   - a Rain thrown back on Mercury also brings the motion;
+  - G15: two research projects are offered at the start; choosing one takes the other away; it pays off by week 7 and
+    then the whole tree opens;
   - no page errors.
 Passes (exit 0) when every check holds.
 """
@@ -82,6 +84,18 @@ async def main():
         v = await pg.evaluate("""async()=>{const K=window.__CAMP.K, C=window.__CAMP.C; C.mile={rainsBack:1, rainBackT:C.turn}; C.weary.rep=0;
           const cfs=K.endTurn(); for (const c of cfs) K.autoResolve(c); K.finishTurn(); return {motion:C.motion.rep, patience:K.milestone().patience};}""")
         check((v['motion'] or {}).get('k') == 'endwar', f"a Rain thrown back brings the end-the-war motion ({v})")
+        await pg.close()
+
+        # 6. G15: a taste of research: two projects at the start, one chosen, done within about five weeks
+        pg = await fresh(b, errs)
+        o = await pg.evaluate("""async()=>{const K=window.__CAMP.K, C=window.__CAMP.C, TE=await import('./js/tech.js'), T=C.tech.rep;
+          const offers=Object.values(T.offers).flat(); const e=TE.pick('rep','society','gravboot'); const after=Object.values(T.offers).flat().length;
+          let doneT=null; for (let t=0;t<10 && doneT==null;t++){ const cfs=K.endTurn(); for (const c of cfs) K.autoResolve(c); for (const b of (C.planetBattles||[])) K.resolvePlanet(b.world,b.prov); K.finishTurn(); if (T.done.includes('gravboot')) doneT=C.turn; }
+          return {offers, e, after, doneT, open:Object.values(T.offers).flat().length, mercury:C.worlds.mercury.owner};}""")
+        check(sorted(o['offers']) == ['gravboot', 'presses'], f"G15: the Greens offer two projects at the start ({o['offers']})")
+        check(o['e'] is None and o['after'] == 0, f"G15: choosing one takes the other off the table ({o['after']} left)")
+        check(o['doneT'] is not None and o['doneT'] <= 7, f"G15: the project pays off by week 7 (week {o['doneT']})")
+        check(o['open'] >= 6, f"G15: then the whole field opens ({o['open']} offers)")
         await pg.close()
         await b.close()
     if errs: print('ERRORS', errs[:5])

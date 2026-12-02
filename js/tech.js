@@ -2,7 +2,7 @@
 // Technology comes as cards on three fields, Yards & Hulls, Weapons & Shields, Society & Legions: each field
 // offers three projects drawn from what is within reach, and the Greens' research flows into the one chosen.
 // Traditions are each power's own path, bought with influence. Refits change a hull's fit at a shipyard.
-import { C, note, BLOC_NAME } from './camp.js';
+import { C, note, BLOC_NAME, mileOn } from './camp.js';
 import * as P from './politics.js';
 
 const rnd = Math.random;
@@ -197,28 +197,46 @@ export function drawOffers(f, t) {
   const out = pool.slice(0, 2); const deep = pool.slice(2).sort(() => rnd() - .5)[0]; if (deep) out.push(deep);
   C.tech[f].offers[t] = out;
 }
-export const costOf = (id, f = C.player) => Math.round(TIER_COST[TECHS[id].tier] * (1 + .08 * (C.tech && C.tech[f] ? C.tech[f].done.filter(x => TECHS[x].tr === TECHS[id].tr).length : 0)));
+// ---------------------------------------------------------------- G15: a taste of research (the milestone spec)
+// In the milestone the Republic's Greens offer two projects at the start, each for the siege: GravBoot Drill (assault
+// troops +15%, for the Rain) or Ordnance Presses (rearming costs a quarter less He-3 and supply, for a fleet far from
+// home). All the Republic's research goes into the one chosen; at about 19 points a week it pays off in 4-5 weeks.
+// When it is done, the whole tree opens as usual. C.taste: { pick, done }.
+export const TASTE = { offers: { arms: ['presses'], society: ['gravboot'] }, cost: 85 };
+export const tasteOn = f => f === C.player && mileOn() && !(C.taste && C.taste.done) && !(C.tech[f] && C.tech[f].done.length);
+export const tasteInit = f => tasteSetup(f);
+function tasteSetup(f) {
+  if (C.taste || !tasteOn(f)) return; C.taste = { pick: null, done: false };
+  const T = C.tech[f]; for (const t in TRACKS) { T.offers[t] = (TASTE.offers[t] || []).slice(); T.cur[t] = null; }
+}
+export const costOf = (id, f = C.player) => (C.taste && !C.taste.done && f === C.player && C.taste.pick === id) ? TASTE.cost : Math.round(TIER_COST[TECHS[id].tier] * (1 + .08 * (C.tech && C.tech[f] ? C.tech[f].done.filter(x => TECHS[x].tr === TECHS[id].tr).length : 0)));
 // the Greens' raw output becomes research: the first labs count for most, a vast realm's for less
 export const effSci = raw => raw > 0 ? 4 + 5 * Math.sqrt(raw) : 0;
 export function pick(f, t, id) {
+  tasteSetup(f);
   const T = C.tech[f]; if (!T.offers[t].includes(id) || T.cur[t]) return 'cannot';
-  T.cur[t] = id; T.offers[t] = []; return null;
+  T.cur[t] = id; T.offers[t] = [];
+  if (C.taste && !C.taste.done && f === C.player) { C.taste.pick = id; for (const o in TRACKS) if (o !== t) T.offers[o] = []; } // G15: one project, and all the research into it
+  return null;
 }
 export const shares = f => { const T = C.tech[f], live = Object.keys(TRACKS); const fc = T.focus;
+  if (C.taste && !C.taste.done && f === C.player && C.taste.pick) { const tt = TECHS[C.taste.pick].tr; return Object.fromEntries(live.map(t => [t, t === tt ? 1 : 0])); }
   return Object.fromEntries(live.map(t => [t, fc ? (t === fc ? .5 : .25) : 1 / 3])); };
 export function tick(f) {
-  const T = C.tech[f], r = C.fac[f].res; if (!T) return;
+  const T = C.tech[f], r = C.fac[f].res; if (!T) return; tasteSetup(f);
   const pts = effSci(r.sci); r.sci = 0; const sh = shares(f);
   for (const t in TRACKS) {
     T.prog[t] += pts * sh[t];
     const id = T.cur[t]; if (!id) continue;
     if (T.prog[t] >= costOf(id, f)) {
-      T.prog[t] -= costOf(id, f); T.done.push(id); T.cur[t] = null; delete C.defs[f]; drawOffers(f, t);
+      T.prog[t] -= costOf(id, f); T.done.push(id); T.cur[t] = null; delete C.defs[f];
+      if (C.taste && !C.taste.done && f === C.player) { C.taste.done = C.turn; T.prog[t] = 0; for (const o in TRACKS) drawOffers(f, o); if (f === C.player) note('The Greens have their first project done: the whole field of research is open to you now.', 'good'); } // G15
+      else drawOffers(f, t);
       if (f === C.player) { note(`Research complete: ${TECHS[id].name}. ${TECHS[id].desc}.`, 'good'); C.newTech = true; }
     }
   }
   // the AI picks at once; the player is asked
-  if (C.fac[f].ai) for (const t in TRACKS) if (!T.cur[t] && T.offers[t].length) pick(f, t, T.offers[t][Math.floor(rnd() * T.offers[t].length)]);
+  if (C.fac[f].ai) for (const t in TRACKS) if (!T.cur[t] && T.offers[t].length) pick(f, t, T.offers[t][Math.floor(rnd() * T.offers[t].length)]); // (in the taste, picking one clears the other)
 }
 // a one-off grant of research, outside the week's flow (events, stolen data)
 export function grant(f, pts) { const T = C.tech && C.tech[f]; if (!T) return; const sh = shares(f); for (const t in TRACKS) T.prog[t] += pts * sh[t]; }
