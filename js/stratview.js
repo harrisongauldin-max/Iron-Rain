@@ -427,7 +427,7 @@ function resTip(k, n) {
     alloy: 'Refined by Foundries from ore: the keels of destroyers and capital ships, yards, guns and fortresses.', rare: 'Rare metals from deep mines on Mercury, Ceres, Europa and a few moons: torch drives, shield arrays, dreadnought keels.', inf: 'The favour of the Golds and the weight of your name. Spent on governors, designations, officers and, soon, diplomacy.', sci: 'The work of the Greens. Spent on technology.' }[k];
   let tr = null; if (k === 'he') { tr = EC.tradeSummary(me); }
   return `<div class="th">${n}</div><div class="tdim">${extra}</div>` + rows.slice(0, 7).map(([a, v]) => `<div class="trow"><span>${a}</span><b class="${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</b></div>`).join('') +
-    (rows.length > 7 ? `<div class="tdim">and ${rows.length - 7} more worlds</div>` : '') + (tr && tr.gross > 0 ? `<div class="trow"><span>Trade${tr.lost > 1 ? ', after pirates take ' + fmt(tr.lost) : ''}</span><b class="pos">${sgn(tr.net)}</b></div>` : '') + (k === 'inf' && EC.govsOf(me).length ? `<div class="trow"><span>Governors' households</span><b class="neg">${sgn(-EC.govsOf(me).length * 1.5)}</b></div>` : '') + (up ? `<div class="trow"><span>Fleet upkeep</span><b class="neg">${sgn(-up)}</b></div>` : '') + `<div class="trow tsum"><span>A week</span><b class="${(tot + (tr ? tr.net : 0)) < 0 ? 'neg' : 'pos'}">${sgn(K.income(me)[k])}</b></div>` + (EC.STORE[k] < 1e8 ? `<div class="tdim">Depots hold ${fmt(EC.STORE[k])}; above that, 6% of the excess spoils each week.</div>` : '');
+    (rows.length > 7 ? `<div class="tdim">and ${rows.length - 7} more worlds</div>` : '') + (tr && tr.gross > 0 ? `<div class="trow"><span>Trade${tr.lost > 1 ? ', after pirates take ' + fmt(tr.lost) : ''}</span><b class="pos">${sgn(tr.net)}</b></div>` : '') + (k === 'inf' && EC.govsOf(me).length ? `<div class="trow"><span>Governors' households</span><b class="neg">${sgn(-EC.govsOf(me).length * 1.5)}</b></div>` : '') + (up ? `<div class="trow"><span>Fleet upkeep</span><b class="neg">${sgn(-up)}</b></div>` : '') + (k === 'he' ? (sc => sc.total ? `<div class="trow"><span>Shields${sc.gen ? ` (${sc.gen / K.GEN_UPKEEP} field generator${sc.gen / K.GEN_UPKEEP > 1 ? 's' : ''})` : ''}</span><b class="neg">${sgn(-sc.total)}</b></div>` : '')(K.shieldCost(me)) : '') + `<div class="trow tsum"><span>A week</span><b class="${(tot + (tr ? tr.net : 0)) < 0 ? 'neg' : 'pos'}">${sgn(K.income(me)[k])}</b></div>` + (EC.STORE[k] < 1e8 ? `<div class="tdim">Depots hold ${fmt(EC.STORE[k])}; above that, 6% of the excess spoils each week.</div>` : '');
 }
 const RGRP = [['Economy', ['he', 'ore', 'alloy', 'rare']], ['War', ['ord', 'man']], ['State', ['food', 'inf', 'sci']]];
 const RELW = { war: 'At war', peace: 'Peace', ally: 'Allied', fallen: 'Fallen' };
@@ -463,6 +463,8 @@ function needs() {
   if (strikes.length) out.push({ k: 'strike', lbl: 'strikes', n: strikes.length, ico: '✊', bad: true, tip: `${strikes.length} world${strikes.length > 1 ? 's' : ''} where an estate is restless or on strike`, list: strikes.map(w => ({ w: w.id })) });
   const unrest = mine.filter(w => w.loyalty < 35);
   if (unrest.length) out.push({ k: 'unrest', lbl: 'revolt', n: unrest.length, ico: '!', bad: true, tip: `${unrest.length} world${unrest.length > 1 ? 's' : ''} close to revolt (loyalty under 35%)`, list: unrest.map(w => ({ w: w.id })) });
+  const dark = mine.filter(w => w.shieldDark > 0), darkWar = Object.values(C.worlds).filter(w => w.war && (s => s && w.war.dark && w.war.dark[s])(K.warHuman(w.war)));
+  if (dark.length || darkWar.length) out.push({ k: 'dark', lbl: 'dark', n: dark.length + darkWar.length, ico: '◈', bad: true, tip: `Shields dark for want of He-3 over ${[...dark, ...darkWar].map(w => nm(w.id)).join(', ')}. They light again when the stock can pay: ${K.SHIELD_UPKEEP} He-3 a week a level, ${K.GEN_UPKEEP} a field generator.`, list: [...dark, ...darkWar].map(w => ({ w: w.id })) });
   const ia = AG.agentsOf(me).filter(a => a.state === 'idle');
   if (ia.length) out.push({ k: 'agents', lbl: 'agents', n: ia.length, ico: '◐', tip: `${ia.length} agent${ia.length > 1 ? 's' : ''} awaiting orders`, list: [{ court: true }] });
   const rc = TE.pendingChoice(me);
@@ -476,7 +478,7 @@ function needs() {
 // what each kind of loose end reads as, once and many
 const NEEDW = { idle: ['fleet idle', 'fleets idle'], slots: ['world can build', 'worlds can build'], yards: ['shipyard idle', 'shipyards idle'], siege: ['world besieged', 'worlds besieged'],
   strike: ['world restless', 'worlds restless'], unrest: ['near revolt', 'near revolt'], agents: ['agent idle', 'agents idle'], tech: ['research to pick', 'research to pick'],
-  rain: ['Iron Rain ready', 'Iron Rains ready'], threat: ['enemy inbound', 'enemies inbound'] };
+  rain: ['Iron Rain ready', 'Iron Rains ready'], threat: ['enemy inbound', 'enemies inbound'], dark: ['shield dark', 'shields dark'] };
 const SCREENS = [['faction', '⚜', 'Faction', 'F', 'Your power: the throne, taxes, regions and victory'], ['diplo', '☍', 'Diplomacy', 'P', 'War, peace and alliances with the other powers'], ['tech', '⚗', 'Research', 'T', 'Technology and traditions'],
   ['court', '♛', 'Court', 'C', 'The Houses, laws and your agents'], ['classes', '⚒', 'Ship classes', 'Y', 'Design how your hulls are fitted out'], ['list', '☰', 'Fleets & worlds', 'L', 'Every fleet, world and commander you hold'],
   ['ledger', '⌇', 'Ledger', 'H', 'The war in numbers, and the Chronicle'], ['rivals', '☠', 'Rivals', 'V', 'Enemy commanders who have beaten us or got away'], ['feed', '✉', 'Inbox', 'R', 'Every dispatch in three tiers: decide now, this week, and for the record']];
@@ -612,6 +614,7 @@ function fleetPanel(fl) {
   const cbt = mine && !tr ? `<button class="btn ${c ? '' : 'go'}" data-a="cpick" ${c ? '' : 'style="grid-column:1/-1"'}>${c ? 'Replace commander' : 'Appoint a commander'}</button>${c ? '<button class="btn" data-a="crelieve">Relieve</button>' : ''}` : '';
   h += `<div class="icards">${fl.ships.map(s => shipCard(s, fl.owner, { prize: !!s.prize, click: mine && !tr && fl.ships.length > 1, sel: V.mark.has(s.id), hint: (s.prize ? 'A prize hull, taken from the enemy: scrap it at a world of ours for ore and alloys. ' : '') + (mine && !tr && fl.ships.length > 1 ? 'Click to mark for detaching · Shift-click marks the whole class' : '') })).join('')}</div>`;
   h += `<div class="iacts flacts">` + cbt;
+  if (mine && !tr) h += genFleetRow(fl);
   if (mine && lv) h += `<div class="ihint">A House levy: ${esc(lv.name)} steers it by its own ends (${esc(CQ.LEVY[fl.levy].desc)}). Its captain is as loyal as the House is content: keep ${esc(lv.name)} happy at court (C), or it recalls its ships.</div>`;
   else if (mine) {
     if (!tr) {
@@ -764,6 +767,28 @@ function popDesig(anchor) {
   const w = C.worlds[V.sel.w], me = C.player;
   openPop(`<div class="ph">Designate ${nm(w.id)} <span>${EC.DESIG_COST} influence · you have ${fmt(C.fac[me].res.inf)}</span></div><div class="pgrid dsg">${Object.entries(EC.DESIG).map(([k, D]) => `<button class="bopt ${(w.desig || 'none') === k ? 'on' : ''}" data-desig="${k}" ${(w.desig || 'none') === k || (k !== 'none' && C.fac[me].res.inf < EC.DESIG_COST) ? 'disabled' : ''}><b>${D.name}</b><span>${D.desc}</span></button>`).join('')}</div>`, anchor);
 }
+// ---------------------------------------------------------------- shields (S-UI; the rules are camp.js S-C, the design claude/shields.md)
+// the shields chip on a world: its lit levels (lit / built when some are dark) and, on our own worlds, what they cost
+function shieldChip(w) {
+  const own = w.owner === C.player, lit = K.shieldLit(w), dark = Math.min(w.shield, w.shieldDark || 0);
+  const tip = `<div class='th'>Shield Array: ${w.shield} level${w.shield === 1 ? '' : 's'}${dark ? `, ${dark} dark` : ''}</div><div class='tdim'>In orbit, each level is a shield platform that covers the guns and the authority. On the planet map the levels cover its cities against orbital fire and keep a Rain from landing inside them: the capital first, then the great city, then every city and port.</div>`
+    + (own && w.shield ? `<div class='trow'><span>Upkeep</span><b class='neg'>${sgn(-K.SHIELD_UPKEEP * lit)} He-3 a week</b></div><div class='tdim'>${K.SHIELD_UPKEEP} He-3 a week for each lit level. When the He-3 runs out the shields go dark, the least important first, and light again when the stock can pay.</div>` : '');
+  return `<span class="${dark ? 'bad' : ''}" data-tip="${tipA(tip)}">◈ ${dark ? `${lit}/${w.shield}` : w.shield} shield${w.shield === 1 ? '' : 's'}${dark ? ' · dark' : ''}</span>`;
+}
+// the world's field generators: the depot, the yards' queue, and the order to build one
+function genRow(w) {
+  const q = w.gq || [], dep = w.gens || 0; if (!(w.lv.yard > 0) && !dep && !q.length) return '';
+  const e = K.canBuildGen(C.player, w), G = K.GEN;
+  const tip = `<div class='th'>Field generator</div><div class='tdim'>A shield dome 20 km across that an army carries and sets up where it stands on a planet map: it covers the army and its battlefield against orbital fire. Carried in a fleet that has a troopship or a hangar of Storks or starShells (one each), and dropped with its Iron Rain.</div><div class='trow'><span>Cost</span><b>${costTxt({ ore: G.ore, he: G.he, rare: G.rare })} · ${G.t} wk</b></div><div class='trow'><span>Upkeep</span><b class='neg'>${K.GEN_UPKEEP} He-3 a week while set up</b></div>` + (e ? `<div class='tbad'>${esc(e)}</div>` : '');
+  return `<div class="genline"><span class="gt" data-tip="${tipA(tip)}">◈ Field generators</span><b>${dep} in the depot</b>${q.map((x, i) => `<span class="gq" data-tip="${tipA('A field generator in the yards: ' + x.left + ' week' + (x.left === 1 ? '' : 's') + ' to go. ✕ cancels it, with a full refund.')}">${x.left} wk<button class="bx" data-gcancel="${i}">✕</button></span>`).join('')}${w.lv.yard > 0 ? `<button class="btn sm" data-a="gen" ${e ? 'disabled' : ''} data-tip="${tipA(tip)}">Build</button>` : ''}</div>`;
+}
+// a fleet's field generators: aboard / room, and loading from or into the depot of the world it is at
+function genFleetRow(fl) {
+  const room = K.genRoom(fl), n = fl.gens || 0, w = C.worlds[fl.at], ours = w && w.owner === fl.owner, dep = ours ? w.gens || 0 : 0;
+  if (!room && !n && !dep) return '';
+  const tip = `<div class='th'>Field generators aboard: ${n} of ${room}</div><div class='tdim'>One for each troopship, or hangar of Storks or starShells. They go down with this fleet's Iron Rain and are set up where the legions land: each covers its army against orbital fire, for ${K.GEN_UPKEEP} He-3 a week.</div>`;
+  return `<div class="genrow" style="grid-column:1/-1" data-tip="${tipA(tip)}"><span>◈ Generators</span><b>${n} / ${room} aboard</b>${ours && dep && n < room ? `<button class="btn sm" data-a="gload">Take aboard (${Math.min(dep, room - n)})</button>` : ''}${ours && n ? `<button class="btn sm" data-a="gunload">Put ashore</button>` : ''}</div>`;
+}
 function worldPanel(w) {
   const me = C.player, W = WDEF[w.id], own = w.owner === me, y = K.yieldOf(w), cap = K.garrisonCap(w), P = LAY.pos[w.id];
   const loyC = w.loyalty < 30 ? 'cap' : w.loyalty < 50 ? 'am' : '';
@@ -774,9 +799,10 @@ function worldPanel(w) {
       <div class="lore" data-tip="${tipA(`<div class='th'>${nm(w.id)}</div><div class='tdim'>${esc(W.lore || '')}</div>` + (W.pros || []).map(p => `<div class='tgood'>+ ${esc(p[0])}: ${esc(p[1])}</div>`).join('') + (W.cons || []).map(c => `<div class='tbad'>− ${esc(c[0])}: ${esc(c[1])}</div>`).join(''))}">${esc(W.lore || '')}</div>
       ${w.siege ? `<div class="warn">Besieged by ${K.BLOC_NAME[w.siege.by]} · week ${w.siege.turns}. Output falls to a quarter and nothing can be built.</div>` : ''}
       ${planetRow(w)}
+      ${own && w.shieldDark ? `<div class="warn">${w.shieldDark === 1 ? 'A shield level is' : w.shieldDark + ' shield levels are'} dark: the He-3 can't pay for ${w.shieldDark === 1 ? 'it' : 'them'}. ${w.shieldDark === 1 ? 'It lights' : 'They light'} again when the stock can (${K.SHIELD_UPKEEP} He-3 a week a level).</div>` : ''}
       <div class="mrow" data-tip="${tipA(`<div class='th'>Loyalty</div><div class='tdim'>The loyalty of the world's estates, weighted by their numbers. Each estate drives its own work. Under 12% the world may revolt; an estate under 25% goes on strike.</div>`)}"><span>Loyalty</span><b>${Math.round(w.loyalty)}%</b></div>${estateStrip(w)}
       <div class="mrow" data-tip="${tipA(`<div class='th'>Garrison</div><div class='tdim'>Legions on the ground. An Iron Rain must beat them. Barracks and Fortresses raise the cap.</div>`)}"><span>Garrison</span><b>${fmt(w.garrison)} / ${fmt(cap)}</b></div>${bar(w.garrison / cap, 'am')}
-      <div class="dchips"><span data-tip="${tipA('Orbital gun platforms: they fire on hostile fleets and shoot down Iron Rain drops')}">⊕ ${w.gun} guns</span><span data-tip="${tipA('Shield platforms: they cover the guns and the authority')}">◈ ${w.shield} shields</span><span data-tip="${tipA('The orbital authority: board it in battle and the world falls at once')}">⌖ ${Math.round(w.gov * 100)}%</span></div>
+      <div class="dchips"><span data-tip="${tipA('Orbital gun platforms: they fire on hostile fleets and shoot down Iron Rain drops')}">⊕ ${w.gun} guns</span>${shieldChip(w)}<span data-tip="${tipA('The orbital authority: board it in battle and the world falls at once')}">⌖ ${Math.round(w.gov * 100)}%</span></div>
       <div class="ychips">${RES.filter(([k]) => Math.abs(y[k]) >= .5 || ['he', 'ore', 'man', 'food'].includes(k)).map(([k, n, c]) => `<span data-tip="${tipA(n + ' a week from ' + nm(w.id))}"><i style="color:${c}">${RSH[k]}</i>${sgn(y[k])}</span>`).join('')}${(t => t >= .5 ? `<span data-tip="${tipA('Trade: He-3 a week that Silvers and Coppers earn moving goods to your capital' + (C.worlds[K.CAPITAL[w.owner]] && EC.crossesBelt(w.id, K.CAPITAL[w.owner]) ? '. The lane crosses the Belt: pirates take ' + Math.round(EC.piracy(w.owner) * 100) + '%' : ''))}"><i style="color:#7ff3ff">Trade</i>${sgn(t)}</span>` : '')(EC.tradeOf(w))}</div>
     </div>`;
   // building slots
@@ -796,6 +822,7 @@ function worldPanel(w) {
     h += `<div class="slh">Shipyard <span>level ${w.lv.yard}</span></div><div class="yq">${w.sq.map((q, i) => `<div class="qcard" ${own ? `data-si="${i}"` : ''} data-tip="${tipA(K.defsOf(w.owner)[q.t].name + ' · ' + q.left + ' weeks' + (own ? ' · ✕ or right-click to cancel, full refund' : ''))}">${own ? `<button class="bx" data-scancel="${i}">✕</button>` : ''}<img src="${icon(q.t, w.owner)}"><b>${q.left}</b>${i === 0 ? `<div class="bprog"><i style="width:${Math.round((1 - q.left / Math.max(1, K.buildWeeks(w.owner, q.t))) * 100)}%"></i></div>` : ''}</div>`).join('') || '<div class="ihint">No hulls laid down</div>'}</div>`;
     if (own) h += `<button class="btn go" data-a="recruit" ${w.siege ? 'disabled' : ''} data-tip="${tipA('Open the shipyard (Q)')}">Lay down a hull</button>`;
   } else h += `<div class="slh">Shipyard</div><div class="ihint">${own ? 'Build a Shipyard here to lay down hulls.' : 'No yards.'}</div>`;
+  if (own) h += genRow(w);
   if (own) h += `<div class="wacts"><button class="btn sm" data-tr="works" ${w.works > C.turn || w.siege ? 'disabled' : ''} data-tip="${tipA(`<div class='th'>Public works</div><div class='tdim'>Roads, water and housing for the lowColors: Reds and Silvers & Coppers here +8 loyalty for ${EC.WORKS.weeks} weeks. ${EC.WORKS.he} He-3 and ${EC.WORKS.alloy} alloys.</div>`)}">${w.works > C.turn ? 'Works · ' + (w.works - C.turn) + ' wk' : 'Public works'}</button><button class="btn sm" data-tr="levy" ${(w.levyT || -99) > C.turn ? 'disabled' : ''} data-tip="${tipA(`<div class='th'>Emergency levy</div><div class='tdim'>Raise ${fmt(EC.LEVY.garrison)} troops for the garrison at once: ${EC.LEVY.he} He-3 and ${fmt(EC.LEVY.man)} manpower. Once every ${EC.LEVY.cd} weeks.</div>`)}">${(w.levyT || -99) > C.turn ? 'Levy · ' + (w.levyT - C.turn) + ' wk' : 'Emergency levy'}</button></div>`;
   return h + `</div></div>`;
 }
@@ -838,7 +865,7 @@ function drawList() {
 
 // ---------------------------------------------------------------- clicks
 function onClick(e) {
-  const b = e.target.closest('[data-hl],[data-hlp],[data-hla],[data-dgive],[data-deal],[data-dclear],[data-propose],[data-law],[data-motion],[data-lg],[data-lm],[data-lf],[data-ctab],[data-honour],[data-marry],[data-recruit],[data-amis],[data-atgt],[data-attach],[data-arecall],[data-peace],[data-ally],[data-ransom],[data-release],[data-exec],[data-ttab],[data-tpick],[data-focus],[data-trad],[data-fit],[data-desig],[data-tax],[data-gov],[data-ungov],[data-govpick],[data-pickc],[data-siege],[data-promo],[data-war],[data-a],[data-bcancel],[data-scancel],[data-bld],[data-ship],[data-dz],[data-rcls],[data-tr],[data-selfl],[data-selw],[data-merge],[data-card],[data-ibok],[data-ibf],[data-go],[data-m],[data-need],[data-tab],[data-raid],[data-levy],[data-rising]'); if (!b || b.disabled) return;
+  const b = e.target.closest('[data-hl],[data-hlp],[data-hla],[data-dgive],[data-deal],[data-dclear],[data-propose],[data-law],[data-motion],[data-lg],[data-lm],[data-lf],[data-ctab],[data-honour],[data-marry],[data-recruit],[data-amis],[data-atgt],[data-attach],[data-arecall],[data-peace],[data-ally],[data-ransom],[data-release],[data-exec],[data-ttab],[data-tpick],[data-focus],[data-trad],[data-fit],[data-desig],[data-tax],[data-gov],[data-ungov],[data-govpick],[data-pickc],[data-siege],[data-promo],[data-war],[data-a],[data-bcancel],[data-scancel],[data-gcancel],[data-bld],[data-ship],[data-dz],[data-rcls],[data-tr],[data-selfl],[data-selw],[data-merge],[data-card],[data-ibok],[data-ibf],[data-go],[data-m],[data-need],[data-tab],[data-raid],[data-levy],[data-rising]'); if (!b || b.disabled) return;
   const d = b.dataset, me = C.player, s = V.sel; hideTip(); SL.click(d);
   if (d.m === 'nowithdraw') { toastS('You withdrew from this enemy here last week: this time you must fight', 'bad'); return; }
   if (d.m === 'noassault') { toastS('An assault from orbit needs leechCraft hulls in orbit', 'bad'); return; }
@@ -905,6 +932,9 @@ function onClick(e) {
   if (d.ungov) { EC.recallGov(me, d.ungov); return factionUI(); }
   if (d.govpick) { V.govPick = V.govPick === d.govpick ? null : d.govpick; return factionUI(); }
   if (d.a === 'recruit') return popRecruit(b);
+  if (d.a === 'gen') { const e2 = K.orderGen(me, C.worlds[s.w]); if (e2) toastS(e2, 'bad'); else { sfx && sfx('click'); toastS(`A field generator is laid down at ${nm(s.w)}: ${K.GEN.t} weeks`); } return refresh(); }
+  if (d.gcancel !== undefined) { const e2 = K.cancelGen(me, C.worlds[s.w], +d.gcancel); if (e2) toastS(e2, 'bad'); else { sfx && sfx('click'); toastS('Cancelled: a field generator, refunded'); } return refresh(); }
+  if (d.a === 'gload' || d.a === 'gunload') { const fl = s && s.fl; if (!fl) return; const e2 = d.a === 'gload' ? K.loadGens(fl) : K.unloadGens(fl); if (e2) toastS(e2, 'bad'); else { sfx && sfx('click'); toastS(d.a === 'gload' ? `Field generators aboard ${fl.name}: ${fl.gens}` : `Field generators put ashore at ${nm(fl.at)}`); } return refresh(); }
   if (d.bcancel) { const e2 = K.cancelBuild(me, C.worlds[s.w], d.bcancel); if (e2) toastS(e2, 'bad'); else { sfx && sfx('click'); toastS('Cancelled: ' + K.BUILD[d.bcancel].name + ', refunded'); } return refresh(); }
   if (d.scancel !== undefined) { const w = C.worlds[s.w], q = w.sq[+d.scancel], e2 = K.cancelShip(me, w, +d.scancel); if (e2) toastS(e2, 'bad'); else { sfx && sfx('click'); toastS('Cancelled: ' + K.defsOf(me)[q.t].name + ', refunded'); } return refresh(); }
   if (d.bld) { const e2 = K.startBuild(me, C.worlds[s.w], d.bld); if (e2) toastS(e2, 'bad'); else { sfx && sfx('click'); closePop(); } return refresh(); }
