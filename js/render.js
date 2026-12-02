@@ -1377,8 +1377,8 @@ function renderOrrery(L) {
   for (const Lr of orbitL) Lr.n = 0;
   for (const [cx, cy, R, k] of L.orbits) ring(orbitL[k], cx, cy, R, reach);
   for (const Lr of orbitL) flushOrbit(Lr);
+  paradeDraw(S.parade); // the fleets in orbit (before the batches flush: their torches are sprites)
   shipsG.visible = false; rocksG.visible = false; debrisM.end(); for (const t of Object.values(turretM)) t.end(); for (const m of Object.values(missileM)) m.end(); for (const b of Object.values(B)) b.end();
-  paradeDraw(S.parade); // the fleets in orbit
   renderer.info.reset();
   if (composer && (S.bloom || preset().post)) composer.render(); else renderer.render(scene, camera);
   gpuTimer(renderer); // resolve every frame so the query pool never fills; the meter reads the result
@@ -1427,15 +1427,26 @@ function mats3(type, fac, col, k) {
 }
 // the strategic map's parade: [{ id, type, fac (style key), col (palette), x, y, a, vr }] — a mesh per ship, kept between frames
 const paradeG = new THREE.Group(), paradeVis = new Map(); let paradeAdded = false;
+// A1 gap 3: the hulls are under way, so each burns a torch — a short plume and a warm glare on the stern, scaled with the
+// hull, which is what makes a 12-px hull read as a ship rather than a speck; the fleet's lead hull (`p.lead`, stratview's
+// parade marks the first of each fleet) is drawn a third larger with a brighter torch, so the flagship is the one you see.
 function paradeDraw(L) {
   if (scene && paradeG.parent !== scene) scene.add(paradeG);
   paradeG.visible = !!(L && L.length); if (!L) return;
-  const seen = new Set();
+  const seen = new Set(), z = S.cam.z, t = RCLK;
   for (const p of L) {
     if (!HAS_3D(p.type)) continue; seen.add(p.id);
     let v = paradeVis.get(p.id);
-    if (!v || v.type !== p.type || v.fac !== p.fac || v.col !== p.col) { if (v) paradeG.remove(v.g); const H = buildHull(p.type, p.fac, p.vt || ''), M = mats3(p.type, p.fac, p.col, 'P:' + p.type + ':' + p.fac + ':' + p.col.main); const g = new THREE.Group(); g.add(new THREE.Mesh(H.geo, M.n)); paradeG.add(g); v = { g, type: p.type, fac: p.fac, col: p.col }; paradeVis.set(p.id, v); }
-    v.g.position.set(p.x - O.x, p.y3 || 0, p.y - O.y); v.g.rotation.set(0, -p.a, 0); v.g.scale.setScalar(p.vr); v.g.visible = true;
+    if (!v || v.type !== p.type || v.fac !== p.fac || v.col !== p.col) { if (v) paradeG.remove(v.g); const H = buildHull(p.type, p.fac, p.vt || ''), M = mats3(p.type, p.fac, p.col, 'P:' + p.type + ':' + p.fac + ':' + p.col.main); const g = new THREE.Group(); g.add(new THREE.Mesh(H.geo, M.n)); paradeG.add(g); v = { g, type: p.type, fac: p.fac, col: p.col, xmin: H.xmin, bells: H.bells && H.bells.length ? H.bells : [0]}; paradeVis.set(p.id, v); }
+    const vr = p.vr * (p.lead ? 1.35 : 1), vz = vr * z;
+    v.g.position.set(p.x - O.x, p.y3 || 0, p.y - O.y); v.g.rotation.set(0, -p.a, 0); v.g.scale.setScalar(vr); v.g.visible = true;
+    if (S.gx && S.gx.plumes === false) continue;
+    // the torch: a steady cruise burn, a little brighter on the flagship; sizes never under a few pixels so it shows at every zoom
+    const ca = Math.cos(p.a), sa = Math.sin(p.a), bx = p.x - ca * vr * (-v.xmin + .05), by = p.y - sa * vr * (-v.xmin + .05), px = 1 / z;
+    const pc = p.col && p.col.light ? parseInt(p.col.light.slice(1), 16) : 0xffb080, fl = .94 + .06 * Math.sin(t * 37 + p.id * 1.7), k = p.lead ? 1.25 : 1;
+    const pl = Math.max(vr * 1.6, px * 7) * fl * k, pw = Math.max(vr * .36, px * 2.2), nb = Math.max(1, v.bells.length);
+    for (const yy of v.bells) { const ox = -sa * yy * vr, oy = ca * yy * vr; B.plume.add(bx + ox, by + oy, 0, pl / Math.max(1, nb * .55), pw / Math.max(1, nb * .6), p.a, 0xffc090, .55, 1.3); B.plume.add(bx + ox, by + oy, 1, pl * .4 / Math.max(1, nb * .55), pw * .5 / Math.max(1, nb * .6), p.a, 0xffffff, .6, 2); }
+    B.glow.add(bx, by, 1, Math.max(vr * 1.1, px * 5) * k, Math.max(vr * 1.1, px * 5) * k, 0, pc, vz > 6 ? .3 : .5, 1.3); /* the glare on the stern — and, when the hull is only a few pixels, the point of light that is the ship */
   }
   for (const [id, v] of paradeVis) if (!seen.has(id)) { paradeG.remove(v.g); paradeVis.delete(id); }
 }

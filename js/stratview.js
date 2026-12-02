@@ -345,13 +345,13 @@ function parade() {
     here.forEach((fl, fi) => {
       const fac = STYLEK[fl.owner] || 'none', col = fl.owner === 'neu' ? NEUC : FACTIONS[K.BLOCS[fl.owner]].col, cmd = CM.cmdrOf(fl);
       const ships = fl.ships.slice().sort((a, b) => (ICON_SCALE[b.t] || 4) - (ICON_SCALE[a.t] || 4)).slice(0, 30);
-      const lenPx = s => Math.min(Rpx * .6, 10 + (ICON_SCALE[s.t] || 4) * 4), lead = lenPx(ships[0]) / q.k;
+      const lenPx = s => Math.min(Rpx * .6, (10 + (ICON_SCALE[s.t] || 4) * 4) * (1 + Rpx / 900)), lead = lenPx(ships[0]) / q.k; /* A1 gap 3 (graphics): hulls grow a little with the disc, so a fleet over a 400-px world is not a string of specks */
       const R = P.r * 1.32 + lead * 1.4 + fi * lead * 2.4, dir = fi % 2 ? -1 : 1, ph = (fl.id * 2.399) % (Math.PI * 2) + dir * t * .05 / (1 + fi * .25);
       rings.push({ x: P.x, y: P.y, R, col: col.main, mine: fl.owner === me });
       ships.forEach((s, i) => {
         const L = lenPx(s) / q.k, col3 = i % 3, rank = Math.floor(i / 3), ang = ph - dir * rank * lead * 1.25 / R - dir * (col3 === 1 ? lead * .45 / R : 0), r = R + (col3 - 1) * lead * .75;
         const tags = s.cls ? (TE.classSpec(fl.owner, s.cls) || {}).tags : '', spear = s.t === 'dread' && i === 0 && cmd && /Atalantia/.test(cmd.name);
-        out.push({ id: s.id, type: s.t, fac, col, x: P.x + Math.cos(ang) * r, y: P.y + Math.sin(ang) * r, a: ang + dir * Math.PI / 2, vr: L / 2.4, vt: (spear ? 'spear' : '') + (tags ? '|' + tags : '') });
+        out.push({ id: s.id, type: s.t, fac, col, lead: i === 0, x: P.x + Math.cos(ang) * r, y: P.y + Math.sin(ang) * r, a: ang + dir * Math.PI / 2, vr: L / 2.4, vt: (spear ? 'spear' : '') + (tags ? '|' + tags : '') });
       });
     });
   }
