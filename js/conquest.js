@@ -17,17 +17,18 @@ const POW = ['rep', 'soc', 'rim'];
 // ---------------------------------------------------------------- a world taken
 export const TAKE = {
   occupy:   { name: 'Occupy', desc: 'Hold it as it stands: its buildings and yields are yours, its people sullen for a while.' },
-  sack:     { name: 'Sack', desc: 'Strip its finest building a level for ore, alloys and He-3. Its people will hate you: loyalty starts near 10. Its old masters, and every court that hears of it, think the worse of you.' },
+  sack:     { name: 'Sack', desc: 'Strip its finest building a level for alloy and He-3. Its people will hate you: loyalty starts near 10. Its old masters, and every court that hears of it, think the worse of you.' },
   liberate: { f: 'rep', name: 'Liberate', desc: 'Free it as a client world of the Republic under its own council. It raises Free Legions (a garrison, and manpower each week) and the Reds everywhere rejoice, but it keeps most of its yields for itself (the Republic takes a third).' },
   fief:     { f: 'soc', name: 'Grant as a fief', desc: 'Give it to a great House of the Remnant to rule. The House is the happier for it, but a fief pays only six-tenths of its yields to Venus.' },
   hostage:  { f: 'rim', name: 'Take hostages', desc: 'Send the children of its Golds to Io as guests. It cannot revolt for sixteen weeks, but the Moon Lords of honour mislike it, and its old masters will not forget.' },
 };
 export const takeOpts = f => Object.keys(TAKE).filter(k => (!TAKE[k].f || TAKE[k].f === f) && !(k === 'sack' && f === C.player && SR.rule('storm'))); /* the Storm Knight does not sack */
-const SACK_ORDER = ['yard', 'foundry', 'arsenal', 'grid', 'array', 'fort', 'court', 'lab', 'mine', 'skimmer', 'barracks', 'farms'];
+const SACK_ORDER = ['yard', 'foundry', 'depot', 'grid', 'array', 'fort', 'court', 'lab', 'mine', 'skimmer', 'barracks', 'farms'];
 export const sackTarget = w => SACK_ORDER.find(k => (w.lv[k] || 0) > 0) || null;
 export function sackLoot(w) {
-  const k = sackTarget(w), B = k ? BUILD[k] : { ore: 0, he: 0 }, X = k ? EC.BLD[k] || {} : {}, prod = (EC.popOf(w.id) || 5);
-  return { k, ore: Math.round(220 + B.ore * 1.4 + prod * 6), alloy: Math.round(40 + (X.alloy || 0) * 1.6 + (k === 'foundry' || k === 'yard' ? 60 : 0)), he: Math.round(180 + B.he * 1.3 + prod * 5) };
+  const k = sackTarget(w), B = k ? BUILD[k] : { alloy: 0 }, prod = (EC.popOf(w.id) || 5);
+  // E1: the plunder is alloy (what was ore, alloys and the building's plate) and He-3; `ore: 0` stays until the screens drop it
+  return { k, ore: 0, alloy: Math.round(300 + (B.alloy || 0) * 1.4 + prod * 6 + (k === 'foundry' || k === 'yard' ? 120 : 0)), he: Math.round(180 + prod * 5) };
 }
 // the House a fief goes to: the unhappiest one, unless the player chose
 export const fiefHouse = () => { const G = P.groupsOf('soc').slice().sort((a, b) => a.sat - b.sat); return G[0] ? G[0].id : null; };
@@ -53,12 +54,12 @@ export function applyTake(w, by, k, old, gid) {
   w.took = { k, t: C.turn, by };
   if (k === 'sack') {
     const L = sackLoot(w); if (L.k) { w.lv[L.k]--; if (L.k === 'grid') w.gun = Math.max(0, w.gun - 1); if (L.k === 'array') w.shield = Math.max(0, w.shield - 1); }
-    r.ore += L.ore; r.alloy = (r.alloy || 0) + L.alloy; r.he += L.he;
+    r.alloy = (r.alloy || 0) + L.alloy; r.he += L.he;
     if (w.cl) for (const e in w.cl) w.cl[e] = clamp(8 + rnd() * 5, 0, 100); EC.syncLoy(w); w.sacked = C.turn + 24;
     if (old && old !== 'neu' && P.addOpinion) P.addOpinion(old, by, 'sack', 'Sacked our worlds', -14, .15, 45);
     for (const o of POW) if (o !== by && o !== old && C.fac[o].alive) P.addOpinion(o, by, 'sackx', 'Sacks the worlds it takes', -4, .1, 20);
     P.react(by, 'bombard', .7);
-    note(`${n} is sacked: ${L.k ? BUILD[L.k].name + ' torn down, ' : ''}+${L.ore} ore, +${L.alloy} alloys, +${L.he} He-3 carried off. Its people will not forgive it.`, me ? 'gold' : old === C.player ? 'bad' : '', w.id);
+    note(`${n} is sacked: ${L.k ? BUILD[L.k].name + ' torn down, ' : ''}+${L.alloy} alloy, +${L.he} He-3 carried off. Its people will not forgive it.`, me ? 'gold' : old === C.player ? 'bad' : '', w.id);
     chron('world', `${BLOC_NAME[by]} sacks ${n}.`, w.id, by);
   } else if (k === 'liberate') {
     w.client = true; w.fief = null; w.garrison = Math.round(Math.min(garrisonCap(w) * 1.3, w.garrison + 2500)); r.man += 3000;
@@ -126,7 +127,7 @@ export function raidWhy(fl, wid) {
   if (travel(fl.at, wid) > RAID_REACH) return `too far: raiders strike within ${RAID_REACH} weeks`;
   return null;
 }
-export function raidLoot(w) { const y = yieldOf(w), o = C.fac[w.owner] ? C.fac[w.owner].res : { he: 0, ore: 0 }; return { he: Math.round(Math.min(o.he * .15 + 100, Math.max(0, y.he) * 3 + 160)), ore: Math.round(Math.min(o.ore * .15 + 100, Math.max(0, y.ore) * 3 + 140)), inf: 8 }; }
+export function raidLoot(w) { const y = yieldOf(w), o = C.fac[w.owner] ? C.fac[w.owner].res : { he: 0, alloy: 0 }; return { he: Math.round(Math.min(o.he * .15 + 100, Math.max(0, y.he) * 3 + 160)), ore: 0, alloy: Math.round(Math.min((o.alloy || 0) * .1 + 100, Math.max(0, y.alloy) * 3 + 140)), inf: 8 }; } // E1: `ore: 0` stays until the screens drop it
 export function orderRaid(fl, wid) { const e = raidWhy(fl, wid); if (e) return e; const m = moveFleet(fl, wid); if (m) return m; fl.raid = wid; return null; }
 // after the battles: a raider over its target, with no enemy fleet left there, takes what it can carry and runs
 function raidTick() {
@@ -135,14 +136,14 @@ function raidTick() {
     if (fl.at !== fl.raid) { fl.raid = null; continue; }
     const w = C.worlds[fl.at]; if (!w || !hostile(fl.owner, w.owner) || fleetsAt(fl.at).some(o => hostile(o.owner, fl.owner) && o.ships.length)) { if (!fleetsAt(fl.at).some(o => hostile(o.owner, fl.owner))) fl.raid = null; continue; }
     const L = raidLoot(w), r = C.fac[fl.owner].res, o = C.fac[w.owner] && C.fac[w.owner].res;
-    r.he += L.he; r.ore += L.ore; r.inf += L.inf; if (o) { o.he = Math.max(0, o.he - L.he); o.ore = Math.max(0, o.ore - L.ore); }
+    r.he += L.he; r.alloy = (r.alloy || 0) + L.alloy; r.inf += L.inf; if (o) { o.he = Math.max(0, o.he - L.he); o.alloy = Math.max(0, (o.alloy || 0) - L.alloy); }
     // the platforms fire on the raiders as they make their runs
     for (const s of fl.ships) s.hp = Math.max(.06, s.hp - w.gun * (.025 + rnd() * .03));
     if (w.cl) { for (const e in w.cl) w.cl[e] = clamp(w.cl[e] - 5, 0, 100); w.cl.gold = clamp(w.cl.gold - 6, 0, 100); EC.syncLoy(w); }
-    w.raidT = C.turn + 8; C.stats = C.stats || {}; C.stats.raids = (C.stats.raids || 0) + 1;
+    w.raidT = C.turn + 8; w.raided = C.turn; /* E1-S: a raid cuts this world's Depot's supply runs for 2 weeks */ C.stats = C.stats || {}; C.stats.raids = (C.stats.raids || 0) + 1;
     if (w.owner === 'rep' && fl.owner === 'rim') C.alarm = clamp((C.alarm || 0) + 4, 0, 100);
     if (fl.owner === 'rim') { P.nudge('rim', 'lux', 2); P.nudge('rim', 'codovan', 2); P.nudge('rim', 'raa', -1); } P.addOpinion(w.owner, fl.owner, 'raid', 'Raids our worlds', -6, .2, 30);
-    note(`${fl.name} raids ${nm(w.id)}: +${L.he} He-3, +${L.ore} ore and hostages worth +${L.inf} influence, then runs for home.`, fl.owner === C.player ? 'good' : w.owner === C.player ? 'bad' : '', w.id);
+    note(`${fl.name} raids ${nm(w.id)}: +${L.he} He-3, +${L.alloy} alloy and hostages worth +${L.inf} influence, then runs for home.`, fl.owner === C.player ? 'good' : w.owner === C.player ? 'bad' : '', w.id);
     fl.raid = null; const home = nearestOwn(fl.owner, fl.at); if (home) moveFleet(fl, home);
   }
 }
@@ -153,7 +154,7 @@ export function aiRaid(f, fls) {
   const cand = fls.filter(fl => !fl.transit && !fl.garrison && !fl.levy && !fl.raid && fleetStr(fl) > 250 && fleetStr(fl) < 2200 && C.worlds[fl.at] && C.worlds[fl.at].owner === f);
   for (const fl of cand) {
     let best = null, bs = 0;
-    for (const id in C.worlds) { if (raidWhy(fl, id)) continue; const w = C.worlds[id], foe = IN.knownStrAt(f, id, fleetStr); if (foe > 0 || w.gun > 3) continue; const L = raidLoot(w), sc = (L.he + L.ore) / (travel(fl.at, id) + 1) / (1 + w.gun); if (sc > bs) { bs = sc; best = id; } }
+    for (const id in C.worlds) { if (raidWhy(fl, id)) continue; const w = C.worlds[id], foe = IN.knownStrAt(f, id, fleetStr); if (foe > 0 || w.gun > 3) continue; const L = raidLoot(w), sc = (L.he + L.alloy + 150 * (w.lv.depot || 0) /* E1-S: a Depot feeds the enemy's fleets: raiding it cuts their supply runs */) / (travel(fl.at, id) + 1) / (1 + w.gun); if (sc > bs) { bs = sc; best = id; } }
     if (best && !orderRaid(fl, best)) return fl;
   }
   return null;

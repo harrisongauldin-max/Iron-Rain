@@ -10,6 +10,9 @@
    refused challenge and a refused demand do what the card says.
 3. Rivals: a battle we lose makes the enemy commander a rival (epithet, a learned talent, a dispatch); killing them
    writes it in the Chronicle; the rival survives save and load; the Rivals screen and the commander faces draw.
+4. G11: a battle's parley mode for cases 1-8 (parley.js parleyMode): none in an ambush, a surprise attack, with raiders,
+   or with the same enemy at the same place within 3 weeks; a demand only with no enemy commander, rebels or a beaten
+   fleet caught again; no challenge in a certain battle.
 Passes (exit 0) when every check holds and the page throws nothing.
 """
 import os, sys, json, asyncio
@@ -98,17 +101,17 @@ async def main():
               const probs=[ctx.pSurrender, ctx.pTerms, ctx.pChallenge, ctx.duelP, ctx.q];
               const res=PA.surrender(cf, me, foe); const mine=K.cfOwn(cf, me).flatMap(f=>f.ships);
               return {probs, hail:ctx.hail, n:foeShips.length, prizes:foeShips.filter(s=>mine.includes(s)&&s.prize).length, left:K.cfFleets(cf, foe).reduce((a,f)=>a+f.ships.length,0), caps:leads.map(c=>c.state), grade:res.grade, captured:res.captured, scuttled:res.scuttled||0,
-                /* G2: a prize waits for a yard; there it is recommissioned for ore and a full crew */
+                /* G2: a prize waits for a yard; there it is recommissioned for alloy (E1) and a full crew */
                 g2:(()=>{ const s=foeShips.find(x=>mine.includes(x)&&x.prize); if(!s) return null; const r=C.fac[me].res, c=K.recommissionCost(me,s); const crew0=s.crew;
-                  r.ore=c.ore-1; const poor=K.recommission(me,s); r.ore=c.ore+100; r.man=c.man+100; const ore0=r.ore, man0=r.man, ok=K.recommission(me,s);
-                  return {crew0, poor, ok, prizeAfter:s.prize, crew:s.crew, ore:ore0-r.ore, man:man0-r.man, c}; })()}}""")
+                  r.alloy=c.alloy-1; const poor=K.recommission(me,s); r.alloy=c.alloy+100; r.man=c.man+100; const al0=r.alloy, man0=r.man, ok=K.recommission(me,s);
+                  return {crew0, poor, ok, prizeAfter:s.prize, crew:s.crew, alloy:al0-r.alloy, man:man0-r.man, c}; })()}}""")
             check(all(0 <= x <= 1 for x in r['probs']), f"chances are probabilities {r['probs']} (hail: {r['hail']})")
             check(r['prizes'] + r['scuttled'] == r['n'] and r['left'] == 0, f"surrender: all {r['n']} enemy hulls are ours as prizes ({r['prizes']}) or scuttled by their crews ({r['scuttled']}), none left with them ({r['left']})")
             g = r.get('g2')
             if g is None: check(True, 'G2: every crew scuttled here (recommission check skipped)')
             else:
-                check(g['crew0'] <= .25 and not g['poor'], f"G2 a prize keeps a skeleton crew ({g['crew0']}) and is not recommissioned without the ore ({g['c']})")
-                check(g['ok'] and not g['prizeAfter'] and g['crew'] == 1 and g['ore'] == g['c']['ore'] and g['man'] == g['c']['man'], f"G2 recommissioning costs {g['c']['ore']} ore and {g['c']['man']} manpower and puts her in service ({g})")
+                check(g['crew0'] <= .25 and not g['poor'], f"G2 a prize keeps a skeleton crew ({g['crew0']}) and is not recommissioned without the alloy ({g['c']})")
+                check(g['ok'] and not g['prizeAfter'] and g['crew'] == 1 and g['alloy'] == g['c']['alloy'] and g['man'] == g['c']['man'], f"G2 recommissioning costs {g['c']['alloy']} alloy and {g['c']['man']} manpower and puts her in service ({g})")
             check(all(s == 'captured' for s in r['caps']), f"surrender: their commanders are taken {r['caps']}")
             check(r['grade'] in ('victory', 'decisive', 'annihilation'), f"surrender: graded as a victory ({r['grade']})")
         await pg.close()
@@ -227,6 +230,42 @@ async def main():
               const fl=window.__CAMP.C.fleets.find(f=>f.owner===window.__CAMP.C.player && f.cmdr); return out;}""")
             check(ui['rivals'], f"the Rivals screen opens with V ({ui['cards']} cards, {ui['faces']} faces)")
             await pg.screenshot(path='/tmp/parley_rivals.png')
+        await pg.close()
+
+        # ---------------------------------------------------------------- 4. G11: parleys only where they make sense
+        pg = await fresh(b, errs)
+        hit = await pg.evaluate(FIND)
+        check(bool(hit), f'G11: found a battle with a parley ({hit})')
+        if hit:
+            g = await pg.evaluate("""async()=>{const K=window.__CAMP.K, C=window.__CAMP.C, PA=await import('./js/parley.js'), me=C.player, cf=window.__CF, foe=cf.att===me?cf.def:cf.att;
+              const fresh=(x)=>Object.assign({}, cf, {_pm:null, _pmRec:false}, x||{}), mode=x=>PA.parleyMode(x, me), o={base:mode(fresh())};
+              const foeFl=K.cfFleets(cf, foe), myFl=K.cfFleets(cf, me), key=[me,foe].sort().join('|');
+              o.ambush=mode(fresh({space:{kind:'ambush', loc:{}}}));                                   // 1
+              C.warT=C.warT||{}; const w0=C.warT[key]; C.warT[key]=C.turn; o.surprise=mode(fresh()); C.warT[key]=w0==null?-99:w0; // 2
+              foeFl[0].raid='x'; o.raid=mode(fresh()); foeFl[0].raid=null;                            // 3
+              const cmd=foeFl.map(f=>f.cmdr); foeFl.forEach(f=>f.cmdr=null); o.nocmdr=mode(fresh()); o.nocmdrAllow=PA.parleyAllow(fresh(), me); // 5
+              const ctx5=PA.context(fresh(), me); o.nocmdrTerms=ctx5.pTerms; o.nocmdrChal=ctx5.pChallenge; o.nocmdrHail=ctx5.hail; foeFl.forEach((f,i)=>f.cmdr=cmd[i]);
+              C.parleyLog={};
+              const real=fresh(); o.first=mode(real); PA.context(real, me);                           // a parley held
+              o.repeat=mode(fresh()); o.repeatHail=PA.context(fresh(), me).hail;                      // 4: none within 3 weeks
+              const L=C.parleyLog[Object.keys(C.parleyLog)[0]]; o.logged=!!L;
+              if (L) { const q=L.q; L.q=q>.5?q-.3:q+.3; o.moved=mode(fresh()); L.q=q; L.t=C.turn-4; o.later=mode(fresh()); }
+              C.parleyLog={};
+              const ids=myFl.concat(foeFl).map(f=>f.id); // the fleets named on the battle, as a deep-space interception names them
+              const t0=myFl.map(f=>f.transit); myFl[0].transit={retreat:true, from:cf.world, to:cf.world, left:1, total:1}; o.beaten=mode(fresh({fleets:ids})); myFl.forEach((f,i)=>f.transit=t0[i]); // 7
+              const ow=foeFl.map(f=>f.owner); foeFl.forEach(f=>f.owner='neu'); o.rebels=PA.parleyAllow(fresh({fleets:ids, def:cf.def===foe?'neu':cf.def, att:cf.att===foe?'neu':cf.att}), me); foeFl.forEach((f,i)=>f.owner=ow[i]); // 6
+              // 8: a certain battle keeps demand and terms, but no challenge
+              const c8=fresh(); c8._pm={me, mode:'full', why:'certain'}; o.certain=PA.parleyAllow(c8, me);
+              return o;}""")
+            check(g['ambush'] == 'none', f"G11 case 1: no parley in an ambush ({g['ambush']})")
+            check(g['surprise'] == 'none', f"G11 case 2: no parley in the week a war begins ({g['surprise']})")
+            check(g['raid'] == 'none', f"G11 case 3: no parley with raiders ({g['raid']})")
+            check(g['first'] != 'none' and g['repeat'] == 'none' and g['repeatHail'] is None, f"G11 case 4: no second parley with the same enemy at the same place within 3 weeks ({g['first']} -> {g['repeat']}, hail {g['repeatHail']})")
+            check(g['logged'] and g['moved'] != 'none' and g['later'] != 'none', f"G11 case 4: unless the odds moved 20 points ({g.get('moved')}) or 3 weeks passed ({g.get('later')})")
+            check(g['nocmdr'] == 'demand' and not g['nocmdrAllow']['terms'] and not g['nocmdrAllow']['challenge'] and g['nocmdrTerms'] == 0 and g['nocmdrChal'] == 0 and g['nocmdrHail'] in ('demand', 'defy'), f"G11 case 5: an enemy with no commander gets a demand only ({g['nocmdr']}, hail {g['nocmdrHail']})")
+            check(g['rebels']['mode'] == 'demand', f"G11 case 6: rebels get a demand only ({g['rebels']})")
+            check(g['beaten'] == 'demand', f"G11 case 7: a beaten fleet caught again gets a demand only ({g['beaten']})")
+            check(g['certain']['demand'] and g['certain']['terms'] and not g['certain']['challenge'], f"G11 case 8: no challenge in a certain battle ({g['certain']})")
         await pg.close()
         await b.close()
     if errs: print('ERRORS', errs[:5])

@@ -44,7 +44,7 @@ const sgn = n => (n >= 0 ? '+' : '−') + fmt(Math.abs(n));
 const nm = id => bodyOf(id).name;
 const colS = f => f === 'neu' ? '#9aa0a6' : FACTIONS[K.BLOCS[f]].col.main;
 const colN = f => parseInt(colS(f).slice(1), 16);
-const RES = [['he', 'He-3', '#7ff3ff'], ['ore', 'Ore', '#d9a066'], ['alloy', 'Alloys', '#c9d4e0'], ['rare', 'Rare', '#d98cff'], ['ord', 'Ordnance', '#f2c14e'], ['man', 'Manpower', '#e9e3d4'], ['food', 'Food', '#b6f5a0'], ['inf', 'Influence', '#ffd27a'], ['sci', 'Research', '#8fe3c0']];
+const RES = [['he', 'He-3', '#7ff3ff'], ['alloy', 'Alloy', '#c9d4e0'], ['man', 'Manpower', '#e9e3d4'], /* E1 (Grand Campaign): ore, rare metals and ordnance are gone */ ['food', 'Food', '#b6f5a0'], ['inf', 'Influence', '#ffd27a'], ['sci', 'Research', '#8fe3c0']];
 const RSH = { he: 'He', ore: 'Ore', alloy: 'Alloy', rare: 'Rare', ord: 'Ord', man: 'Man', food: 'Food', inf: 'Inf', sci: 'Sci' };
 const costTxt = (o) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${fmt(v)} ${RSH[k] || k}`).join(' · ');
 export const V = { sel: null, hover: null, busy: false, dirty: true, mark: new Set(), keys: {}, drag: null, tok: [] };
@@ -429,7 +429,7 @@ function resTip(k, n) {
   return `<div class="th">${n}</div><div class="tdim">${extra}</div>` + rows.slice(0, 7).map(([a, v]) => `<div class="trow"><span>${a}</span><b class="${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</b></div>`).join('') +
     (rows.length > 7 ? `<div class="tdim">and ${rows.length - 7} more worlds</div>` : '') + (tr && tr.gross > 0 ? `<div class="trow"><span>Trade${tr.lost > 1 ? ', after pirates take ' + fmt(tr.lost) : ''}</span><b class="pos">${sgn(tr.net)}</b></div>` : '') + (k === 'inf' && EC.govsOf(me).length ? `<div class="trow"><span>Governors' households</span><b class="neg">${sgn(-EC.govsOf(me).length * 1.5)}</b></div>` : '') + (up ? `<div class="trow"><span>Fleet upkeep</span><b class="neg">${sgn(-up)}</b></div>` : '') + (k === 'he' ? (sc => sc.total ? `<div class="trow"><span>Shields${sc.gen ? ` (${sc.gen / K.GEN_UPKEEP} field generator${sc.gen / K.GEN_UPKEEP > 1 ? 's' : ''})` : ''}</span><b class="neg">${sgn(-sc.total)}</b></div>` : '')(K.shieldCost(me)) : '') + `<div class="trow tsum"><span>A week</span><b class="${(tot + (tr ? tr.net : 0)) < 0 ? 'neg' : 'pos'}">${sgn(K.income(me)[k])}</b></div>` + (EC.STORE[k] < 1e8 ? `<div class="tdim">Depots hold ${fmt(EC.STORE[k])}; above that, 6% of the excess spoils each week.</div>` : '');
 }
-const RGRP = [['Economy', ['he', 'ore', 'alloy', 'rare']], ['War', ['ord', 'man']], ['State', ['food', 'inf', 'sci']]];
+const RGRP = [['Economy', ['he', 'alloy']], ['War', ['man']], ['State', ['food', 'inf', 'sci']]]; /* E1 (Grand Campaign) */
 const RELW = { war: 'At war', peace: 'Peace', ally: 'Allied', fallen: 'Fallen' };
 function drawTop() {
   const me = C.player, r = C.fac[me].res, inc = K.income(me), wr = Math.round(C.weary[me] || 0);

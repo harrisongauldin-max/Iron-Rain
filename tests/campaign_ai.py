@@ -26,7 +26,7 @@ Metrics, averaged over the runs (per power where it says so):
   heEnd/worldsEnd each power's weekly He-3 income (after upkeep) and worlds held at the end
   battles/closeShare battles fought, and the share the forecast called between 10% and 90% (the fights worth fighting)
   feint/evade   offensives that struck another world than the one they massed for; fleets that fell back before a stronger force
-Passes (exit 0) if no page errors. --save NAME writes tests/results/campaign_ai_NAME.json (not committed); --compare
+Passes (exit 0) if no page errors and E1's He-3 checks hold (see the E1 line). --save NAME writes tests/results/campaign_ai_NAME.json (not committed); --compare
 takes such a NAME or a path, e.g. tests/baseline/campaign_ai.json, the reference summary (6 runs x 80 weeks, all-AI)
 after the campaign AI rework. Results vary a good deal from run to run: compare 6 runs or more.
 """
@@ -41,7 +41,7 @@ PARLEY = False; PLAYER = None; FALL = None
 
 RUN_JS = """async([MODE,TURNS,PARLEY,FALL])=>{const K=window.__CAMP.K, C=window.__CAMP.C, PA=await import('./js/parley.js'); document.querySelectorAll('#smodal').forEach(m=>m.classList.add('hide'));
   if (MODE==='allai') C.fac[C.player].ai=true;
-  const F=['rep','soc','rim'], pos={}, still={}, out={hoard:{rep:0,soc:0,rim:0}, yardIdle:0, yardTot:0, idle:0, streak:0, ping5:0, manMin:{rep:1e9,soc:1e9,rim:1e9}, linger:0, peaceNearDead:0, wars:{rep:0,soc:0,rim:0}, peace:0, fell:[]};
+  const F=['rep','soc','rim'], pos={}, still={}, out={heWk:{rep:[],soc:[],rim:[]}, zeroRun:{rep:0,soc:0,rim:0}, zr:{rep:0,soc:0,rim:0}, hoard:{rep:0,soc:0,rim:0}, yardIdle:0, yardTot:0, idle:0, streak:0, ping5:0, manMin:{rep:1e9,soc:1e9,rim:1e9}, linger:0, peaceNearDead:0, wars:{rep:0,soc:0,rim:0}, peace:0, fell:[]};
   const owner={}, run={}, bn0={}; for (const id in C.worlds) owner[id]=C.worlds[id].owner;
   let last=(C.chron||[]).slice(-1)[0];
   const nW=f=>Object.values(C.worlds).filter(w=>w.owner===f).length;
@@ -65,6 +65,7 @@ RUN_JS = """async([MODE,TURNS,PARLEY,FALL])=>{const K=window.__CAMP.K, C=window.
     for (const f of F) { if (!C.fac[f].alive) continue; const R=C.fac[f].res, atWar=F.some(o=>o!==f&&C.fac[o].alive&&K.hostile(f,o));
       const room=K.navalUsed(f)<K.navalCap(f)-3; // a hoard only counts while the yards could still be building
       if (!atWar && room) out.hoard[f]=Math.max(out.hoard[f], R.he);
+      out.heWk[f].push(Math.round(R.he)); if (R.he<=1) { out.zr[f]++; out.zeroRun[f]=Math.max(out.zeroRun[f], out.zr[f]); } else out.zr[f]=0; // E1's checks
       if (C.turn>10) out.manMin[f]=Math.min(out.manMin[f], R.man);
       for (const id in C.worlds) { const w=C.worlds[id]; if (w.owner!==f||!w.lv.yard) continue; if (!room) continue; out.yardTot++; if (!w.sq.length && R.he>1500) out.yardIdle++; }
       if (nW(f)<=2 && F.some(o=>o!==f&&C.fac[o].alive&&K.relOf(f,o)==='war'&&(C.weary[o]||0)<55)) out.linger++; }
@@ -117,7 +118,19 @@ async def main():
         runs.append(r); errs += e
         print(json.dumps({k: r.get(k) for k in ["turn", "own", "rel", "wars", "fell", 'ops', 'multi', 'idle', 'streak', 'streakAt', 'linger', 'peaceNearDead', 'fell', 'hoard', 'manMin', 'battles', 'close', 'enc', 'enc2080', 'parleys', 'demands', 'surr', 'demandP', 'allied', 'balJoin', 'finalWar', 'player', 'forced', 'recall', 'echelon', 'rallyLate', 'planetWars', 'encK']}))
     S = summarise(runs); S['mode'] = a.mode; S['turns'] = a.turns
+    # E1 (claude/campaign-ui-tasks.md): no power's He-3 grows after week 40 (its mean over the last 10 weeks is no more than
+    # 15% above its mean over weeks 36-45, or under the 15,000 store), and no power sits at 0 He-3 for more than 4 weeks
+    e1 = []
+    for i, r in enumerate(runs):
+        for f in F:
+            h = (r.get('heWk') or {}).get(f) or []
+            if len(h) >= 50:
+                mid, end = sum(h[35:45]) / 10, sum(h[-10:]) / 10
+                if end > 15000 and end > mid * 1.15: e1.append(f'run {i + 1}: {f} He-3 still growing after week 40 ({round(mid)} -> {round(end)})')
+            if (r.get('zeroRun') or {}).get(f, 0) > 4: e1.append(f"run {i + 1}: {f} sat at 0 He-3 for {r['zeroRun'][f]} weeks")
+    S['zeroRunMax'] = max([max((r.get('zeroRun') or {'x': 0}).values()) for r in runs] or [0])
     print('SUMMARY', json.dumps(S))
+    print('E1', 'PASS' if not e1 else 'FAIL ' + '; '.join(e1))
     os.makedirs(os.path.join(HERE, 'results'), exist_ok=True)
     if a.save: json.dump(S, open(os.path.join(HERE, 'results', f'campaign_ai_{a.save}.json'), 'w'), indent=1)
     if a.compare:
@@ -125,6 +138,6 @@ async def main():
         for k, v in S.items():
             if isinstance(v, (int, float)) and isinstance(B.get(k), (int, float)): print(f'  {k:16} {B[k]:>10} -> {v}')
     if errs: print('ERRORS', errs[:5])
-    sys.exit(1 if errs else 0)
+    sys.exit(1 if errs or e1 else 0)
 
 if __name__ == '__main__': asyncio.run(main())

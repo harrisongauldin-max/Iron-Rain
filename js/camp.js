@@ -34,19 +34,20 @@ const WK = 30 * PROD_K * 4;       // a week's yield, in multiples of the tactica
 const rnd = Math.random, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 export const BUILD = { // what a world can build: per level effect, cost and weeks
-  mine:    { name: 'Deep Mines',      desc: '+45 ore a week, at a world of 100 million', work: true,                         ore: 60,  he: 30,  t: 2, max: 3 },
-  skimmer: { name: 'He-3 Skimmers',   desc: '+35 helium-3 a week at a world of 100 million; a gas giant\u2019s own scoops +56 with no workforce, a moon\u2019s +56 at 100 million', work: true, ore: 80, he: 0, t: 2, max: 3 },
-  arsenal: { name: 'Arsenal',         desc: '+90 ordnance a week, at a world of 100 million', work: true,                     ore: 100, he: 40,  t: 3, max: 3 },
-  farms:   { name: 'Agricultural Domes', desc: '+140 food a week',                      ore: 50,  he: 10,  t: 2, max: 3 },
-  barracks:{ name: 'Legion Barracks', desc: '+600 manpower a week from a people of 150 million, +1,000 garrison cap', work: true, ore: 80, he: 20, t: 2, max: 3 },
-  yard:    { name: 'Shipyard',        desc: 'Lv1 light hulls · Lv2 destroyers and torchShips · Lv3 dreadnoughts', ore: 260, he: 160, t: 4, max: 3 },
-  grid:    { name: 'Defence Grid',    desc: '+1 orbital gun platform',                 ore: 160, he: 60,  t: 3, max: 3 },
-  array:   { name: 'Shield Array',    desc: '+1 shield platform',                      ore: 140, he: 90,  t: 3, max: 3 },
-  fort:    { name: 'Fortress',        desc: '+2,500 garrison cap; every estate +4 loyalty', ore: 180, he: 40,  t: 3, max: 3 },
-  foundry: { name: 'Foundry',         desc: 'Refines 40 ore into 30 alloys a week, at a world of 100 million. Needs Deep Mines or a Shipyard here', work: true, ore: 140, he: 40, t: 3, max: 3, needs: w => w.lv.mine || w.lv.yard ? null : 'needs Deep Mines or a Shipyard here' },
-  court:   { name: 'Governor’s Court', desc: '+3 influence a week, +4 administrative capacity; Golds +4 loyalty', ore: 90, he: 60, t: 3, max: 2 },
-  lab:     { name: 'Research Spire',  desc: '+3 research a week; a Green arcology of labs and data vaults', ore: 70, he: 50, t: 3, max: 3 },
+  mine:    { name: 'Deep Mines',      desc: '+45 alloy a week, at a world of 100 million', work: true,                       alloy: 75,  man: 100,  t: 2, max: 3 },
+  skimmer: { name: 'He-3 Skimmers',   desc: '+35 helium-3 a week at a world of 100 million; a gas giant\u2019s own scoops +56 with no workforce, a moon\u2019s +56 at 100 million', work: true, alloy: 80, man: 100, t: 2, max: 3 },
+  depot:   { name: 'Supply Depot',    desc: 'Refills fleets here 3 more weeks of supply a week, and sends supply runs to our fleets within 2 weeks\u2019 travel a level', alloy: 120, man: 200, t: 2, max: 3 },
+  farms:   { name: 'Agricultural Domes', desc: '+140 food a week',                      alloy: 55,  man: 100,  t: 2, max: 3 },
+  barracks:{ name: 'Legion Barracks', desc: '+600 manpower a week from a people of 150 million, +1,000 garrison cap', work: true, alloy: 90, man: 150, t: 2, max: 3 },
+  yard:    { name: 'Shipyard',        desc: 'Lv1 light hulls · Lv2 destroyers and torchShips · Lv3 dreadnoughts', alloy: 460, man: 700, t: 4, max: 3 },
+  grid:    { name: 'Defence Grid',    desc: '+1 orbital gun platform',                 alloy: 250, man: 400,  t: 3, max: 3 },
+  array:   { name: 'Shield Array',    desc: '+1 shield platform',                      alloy: 275, man: 400,  t: 3, max: 3 },
+  fort:    { name: 'Fortress',        desc: '+2,500 garrison cap; every estate +4 loyalty', alloy: 280, man: 400,  t: 3, max: 3 },
+  foundry: { name: 'Foundry',         desc: '+40 alloy a week, at a world of 100 million. Needs Deep Mines or a Shipyard here', work: true, alloy: 160, man: 250, t: 3, max: 3, needs: w => w.lv.mine || w.lv.yard ? null : 'needs Deep Mines or a Shipyard here' },
+  court:   { name: 'Governor’s Court', desc: '+3 influence a week, +4 administrative capacity; Golds +4 loyalty', alloy: 120, man: 200, t: 3, max: 2 },
+  lab:     { name: 'Research Spire',  desc: '+3 research a week; a Green arcology of labs and data vaults', alloy: 135, man: 200, t: 3, max: 3 },
 };
+for (const k in BUILD) EC.BLD[k] = { alloy: BUILD[k].alloy, man: BUILD[k].man }; // E1: what the screens read for a building's cost
 const TIER = t => (t === 'dread' || t === 'moonbreaker') ? 3 : (t === 'destroyer' || t === 'torch') ? 2 : 1;
 export const C = { on: false };
 
@@ -59,13 +60,13 @@ export function newCampaign(player, difficulty = 1, start = null, opts = {}) {
     leaders: { rep: 'Sovereign Virginia au Augustus', soc: 'Magnus au Grimmus, the Ash Lord', rim: 'Sovereign Romulus au Raa' }, chron: [], hist: [], battleN: {}, ops: {}, static: 0,
     // per-campaign bookkeeping that must not leak from an earlier campaign in the same session
     stats: {}, spyOps: {}, spyTry: {}, incidents: 0, opsLog: 0, opsMulti: 0, crisisT: {}, secrets: [], capStreak: {}, _own: null, _shipN: null, lawT: {}, warned: {}, bombards: {}, tribute: [], truce: {},
-    threats: [], risings: [], takePend: [], crewPend: null, fear: {}, levyT: {}, start: null, ahist: false, wrecks: {}, moves0: {}, quests: {}, heir: {} });
+    threats: [], risings: [], takePend: [], crewPend: null, fear: {}, levyT: {}, start: null, ahist: false, wrecks: {}, moves0: {}, quests: {}, heir: {}, e1: true });
   C.moving = true; placePlanets(1); /* the planets always move: the worlds go round their orbits, a week a turn */
-  for (const f of ['rep', 'soc', 'rim']) C.fac[f] = { key: f, ai: f !== player, alive: true, res: { he: 900, ore: 700, ord: 1200, man: 20000, food: 600 /* G4: a war starts with something in the granaries */, alloy: 0, rare: 0, inf: 0, sci: 0 }, lastInc: {} };
-  C.fac.neu = { key: 'neu', ai: true, alive: true, res: { he: 0, ore: 0, ord: 0, man: 0, food: 0 }, lastInc: {} };
+  for (const f of ['rep', 'soc', 'rim']) C.fac[f] = { key: f, ai: f !== player, alive: true, res: { he: f === 'soc' ? SOC_HE : 900, man: 20000, food: 600 /* G4: a war starts with something in the granaries */, alloy: 0, inf: 0, sci: 0 }, lastInc: {} };
+  C.fac.neu = { key: 'neu', ai: true, alive: true, res: { he: 0, man: 0, food: 0, alloy: 0 }, lastInc: {} };
   for (const w of WORLDS) {
     const b = bodyOf(w.id), slots = b.kind === 'planet' && !b.dwarf ? 6 : b.r > 700 ? 4 : 3, home = w.side;
-    const lv = { mine: 0, skimmer: 0, arsenal: 0, farms: 0, barracks: 0, foundry: 0, court: 0, lab: 0, yard: w.gov === 'station' || w.yard ? (w.id === 'eris' || w.id === 'hildas' ? 1 : 3) : w.gov === 'dockyard' ? 2 : 0, grid: 0, array: 0, fort: w.gov === 'station' ? (w.id === 'eris' ? 2 : 1) : 0 }; // the Ascomanni's ice fortress and the old anchorage: a citadel, but no great yard
+    const lv = { mine: 0, skimmer: 0, depot: 0, farms: 0, barracks: 0, foundry: 0, court: 0, lab: 0, yard: w.gov === 'station' || w.yard ? (w.id === 'eris' || w.id === 'hildas' ? 1 : 3) : w.gov === 'dockyard' ? 2 : 0, grid: 0, array: 0, fort: w.gov === 'station' ? (w.id === 'eris' ? 2 : 1) : 0 }; // the Ascomanni's ice fortress and the old anchorage: a citadel, but no great yard
     C.worlds[w.id] = { id: w.id, owner: home, home, slots, lv, base: Object.values(lv).reduce((a, v) => a + v, 0), gun: w.plats.gun, shield: w.plats.shield, gov: 1, garrison: Math.round(2200 * (w.ground || 1) * (Object.values(CAPITAL).includes(w.id) ? 2.5 : 1)),
       loyalty: home === 'neu' ? 60 : 72, bq: [], sq: [], siege: null, unrest: 0 };
   }
@@ -73,7 +74,7 @@ export function newCampaign(player, difficulty = 1, start = null, opts = {}) {
   // while the Free Legions fight on the ground; the Fourth Fleet holds Mars; the Ash Armada and the Carthii fleet
   // are at Venus; the Rim's armada is at Io
   const wf = fleet('rep', 'mercury', { moonbreaker: 1, torch: 2, destroyer: 3, frigate: 4, tender: 1 }, 'White Fleet');
-  wf.ships.find(s => s.t === 'moonbreaker').name = 'Morning Star';
+  wf.ships.find(s => s.t === 'moonbreaker').name = 'Morning Star'; wf.sup = supMax(wf) - 2; // E1-S: the siege has run two weeks
   wf.ships.find(s => s.t === 'moonbreaker').load = { ...INVADE.moonbreaker }; // the White Fleet carries the legions for the Rain on Mercury
   fleet('rep', 'luna', { frigate: 2, corsair: 2, ripwing: 4 }, 'Home Fleet');
   fleet('rep', 'mars', { frigate: 2, corsair: 2 }, 'Fourth Fleet');
@@ -96,7 +97,7 @@ export function newCampaign(player, difficulty = 1, start = null, opts = {}) {
 export function fleet(owner, at, comp, name) {
   const ships = []; for (const t in comp) for (let k = 0; k < comp[t]; k++) ships.push(newShip(t));
   const f = { id: C.nid++, owner, name: name || autoName(owner), at, transit: null, ships, orders: null, moved: false };
-  C.fleets.push(f); return f;
+  f.sup = supMax(f); C.fleets.push(f); return f;
 }
 export const newShip = t => ({ id: C.nid++, t, hp: 1, crew: 1, ammo: 1, rank: 0 });
 // fleets are numbered, as in the books (the Republic's Fourth Fleet, House Carthii's First and Third); the Rim names its armadas
@@ -115,7 +116,7 @@ export function chron(k, text, at = null, f = null) { if (!C.chron) C.chron = []
 export function snapshot() { C.hist = C.hist || []; C.hist.push({ t: C.turn, p: histPoint() }); }
 export function histPoint() {
   const p = {};
-  for (const f of ['rep', 'soc', 'rim']) { const r = C.fac[f].res; p[f] = { w: Object.values(C.worlds).filter(w => w.owner === f).length, str: Math.round(C.fleets.filter(x => x.owner === f).reduce((a, x) => a + fleetStr(x), 0)), ships: C.fleets.filter(x => x.owner === f).reduce((a, x) => a + x.ships.length, 0), he: Math.round(r.he), ore: Math.round(r.ore), alloy: Math.round(r.alloy || 0), man: Math.round(r.man), inf: Math.round(r.inf || 0), weary: Math.round((C.weary && C.weary[f]) || 0), sup: C.pol ? Math.round(P.supportOf(f)) : 50, legit: C.rulers ? Math.round(RU.legitOf(f)) : 0, alive: C.fac[f].alive }; }
+  for (const f of ['rep', 'soc', 'rim']) { const r = C.fac[f].res; p[f] = { w: Object.values(C.worlds).filter(w => w.owner === f).length, str: Math.round(C.fleets.filter(x => x.owner === f).reduce((a, x) => a + fleetStr(x), 0)), ships: C.fleets.filter(x => x.owner === f).reduce((a, x) => a + x.ships.length, 0), he: Math.round(r.he), alloy: Math.round(r.alloy || 0), man: Math.round(r.man), inf: Math.round(r.inf || 0), weary: Math.round((C.weary && C.weary[f]) || 0), sup: C.pol ? Math.round(P.supportOf(f)) : 50, legit: C.rulers ? Math.round(RU.legitOf(f)) : 0, alive: C.fac[f].alive }; }
   return p;
 }
 export function note(msg, cls = '', at = null, ev = null) { C.log.unshift({ turn: C.turn, msg, cls, at, ev }); if (C.log.length > 160) C.log.pop(); C.report.push({ msg, cls, at, ev }); }
@@ -181,7 +182,7 @@ export const fleetsAt = (id, owner) => C.fleets.filter(f => f.at === id && !f.tr
 // the Rim has kept a decade-long peace with the Republic, and holds aloof from the Remnant.
 const RK = (a, b) => a < b ? a + '|' + b : b + '|' + a;
 export const relOf = (a, b) => a === b ? 'self' : (a === 'neu' || b === 'neu') ? (a === b ? 'self' : 'war') : (C.rel && C.rel[RK(a, b)]) || 'war';
-export const setRel = (a, b, v) => { C.rel[RK(a, b)] = v; };
+export const setRel = (a, b, v) => { if (v === 'war' && C.rel[RK(a, b)] !== 'war') { C.warT = C.warT || {}; C.warT[RK(a, b)] = C.turn; } /* G11: when the war began, for a surprise attack */ C.rel[RK(a, b)] = v; };
 export const hostile = (a, b) => a !== b && relOf(a, b) === 'war';
 export function declareWar(a, b, breakTruce) {
   if (relOf(a, b) === 'war') return; const broke = P.truceLeft(a, b) > 0; if (broke && (!breakTruce || RU.hasTrait(a, 'honour'))) return 'truce'; setRel(a, b, 'war'); P.react(a, 'war');
@@ -197,14 +198,101 @@ export const navalUsed = f => C.fleets.reduce((a, fl) => fl.owner === f ? a + fl
 export const navalCap = f => { const ws = Object.values(C.worlds).filter(w => w.owner === f), yards = ws.map(w => w.lv.yard).sort((a, b) => b - a).slice(0, 4).reduce((a, v) => a + v, 0); // the four greatest yards
   return Math.round((20 + 8 * yards + 2 * ws.length + (ws.some(w => w.id === CAPITAL[f]) ? 15 : 0) + EC.CHARTER.cap * ((C.charters && C.charters[f]) || 0)) * TE.mod(f, 'naval')); };
 export const navalMul = f => { const c = navalCap(f), u = navalUsed(f); return u > c ? 1 + 2 * (u - c) / c : 1; };
-export const upkeep = fl => fl.ships.reduce((a, s) => a + (defsOf(fl.owner)[s.t]?.value || 50) * .006, 0) * (fl.ships.length > CM.capOf(fl) ? 1.5 : 1) * navalMul(fl.owner) * (fl.levy ? .3 : 1); /* a House pays most of its levy's keep */
+// ---------------------------------------------------------------- E1: the four resources (decision 19; claude/campaign-ui-tasks.md)
+// He-3 keeps the fleets (upkeep), food feeds the armies, manpower crews and trains, alloy builds; influence stays for
+// politics and research for the tech tree. Ore, ordnance and rare metals are gone: anything still priced in them
+// (an old save, a card, another chat's code) is read as alloy, ore 1:1, ordnance 3:1 and rare metals 1:5.
+export const UPKEEP = .05;      // a hull's keep in He-3 a week, as a share of its value (0.6% before E1)
+export const ARMY_FOOD = 200;   // men an army feeds on one food a week
+export const SOC_HE = 8000;     // decision 26: the Society's old reserves at Venus; its income is low
+export const RESOURCES = [['he', 'He-3'], ['food', 'Food'], ['man', 'Manpower'], ['alloy', 'Alloy'], ['inf', 'Influence']];
+export const E1 = p => { if (!p) return {}; const o = {}; for (const [k, v] of Object.entries(p)) { if (!v) continue; const [kk, m] = k === 'ore' ? ['alloy', 1] : k === 'ord' ? ['alloy', 1 / 3] : k === 'rare' ? ['alloy', 5] : [k, 1]; o[kk] = (o[kk] || 0) + v * m; } if (o.alloy != null) o.alloy = Math.round(o.alloy); return o; };
+export const canPay = (r, c) => Object.entries(E1(c)).every(([k, v]) => !(v > 0) || (r[k] || 0) >= v);
+export const pay = (r, c) => { for (const [k, v] of Object.entries(E1(c))) r[k] = (r[k] || 0) - v; };
+const RNM = { he: 'He-3', alloy: 'alloy', man: 'manpower', food: 'food', inf: 'influence', sci: 'research' };
+export const costText = c => Object.entries(E1(c)).filter(([, v]) => v).map(([k, v]) => `${Math.round(v).toLocaleString()} ${RNM[k] || k}`).join(', ');
+// a building costs alloy and a little manpower, and nothing to keep (decision 24)
+export const buildCost = k => ({ alloy: BUILD[k].alloy, man: BUILD[k].man });
+// the men a power feeds: garrisons, legions aboard its fleets, and its armies on planets at war
+export function armyMen(f) {
+  let n = 0;
+  for (const id in C.worlds) { const w = C.worlds[id]; if (w.owner === f) n += w.garrison || 0; if (w.war && !w.war.over && (w.war.by === f || w.war.def === f)) { const side = w.war.by === f ? 'att' : 'def'; for (const a of w.war.armies || []) if (a.side === side) n += a.men || 0; } }
+  for (const fl of C.fleets) if (fl.owner === f) { const r = rainWaves(fl); n += r.w1 + r.storks; }
+  return n;
+}
+// anything left in ore, ordnance or rare metals becomes alloy (battle salvage and old code paths pay in them)
+export function foldOld(r) { if (!r) return; const a = E1({ ore: Math.max(0, r.ore || 0), ord: Math.max(0, r.ord || 0), rare: Math.max(0, r.rare || 0) }).alloy || 0; if (a) r.alloy = (r.alloy || 0) + a; delete r.ore; delete r.ord; delete r.rare; }
+// an old save: its stocks move onto the four (its alloy counts double: before E1 a unit of alloy was refined from more ore),
+// its Arsenals become Supply Depots, and every fleet's supply starts full
+export function afterLoad() {
+  if (C.e1) return; C.e1 = true;
+  for (const f in C.fac) { const r = C.fac[f].res; if (r) { r.alloy = (r.alloy || 0) * 2; foldOld(r); } }
+  for (const id in C.worlds) { const w = C.worlds[id]; if (w.lv && w.lv.arsenal != null) { w.lv.depot = w.lv.arsenal; delete w.lv.arsenal; } for (const q of w.bq || []) if (q.k === 'arsenal') q.k = 'depot'; }
+  for (const fl of C.fleets) if (fl.sup == null) fl.sup = supMax(fl);
+}
+// ---------------------------------------------------------------- E1-S: the supply bar (decision 25; claude/campaign-ui-tasks.md)
+// Each fleet carries weeks of fuel, stores and spare magazines (fl.sup). Away from friendly worlds the bar runs down, and
+// rearming after a battle spends it; at friendly worlds it fills again, fastest at a Supply Depot. A Depot's supply runs
+// halve the drain of our fleets within its reach, unless its world is besieged or was raided, or the fleet shares its
+// world with an unbeaten enemy fleet. Empty, a fleet wears away and can't rearm.
+export const SUP = { base: 6, tender: 4, tenders: 2, away: 1, transit: .5, dark: 1, runs: .5, home: 3, depot: 3, ally: 2, system: 1, rearm: 2, low: 2, hull: .03, crew: .04, raidCut: 2 };
+export const supMax = fl => SUP.base + SUP.tender * Math.min(SUP.tenders, fl.ships.filter(s => s.t === 'tender').length);
+// where a fleet stands for supply: 'home' (one of its power's worlds, not under siege), 'ally', 'system' (in the same
+// planet's system as one of its worlds), or null (away)
+export function supPlace(fl) {
+  if (fl.transit) return null; const w = C.worlds[fl.at]; if (!w) return null;
+  if (w.owner === fl.owner && !w.siege) return 'home'; if (relOf(w.owner, fl.owner) === 'ally') return 'ally';
+  if (Object.values(C.worlds).some(o => o.owner === fl.owner && !o.siege && sysOf(o.id) === sysOf(fl.at))) return 'system';
+  return null;
+}
+// the Depot whose supply runs reach a fleet (its world's id), or why they don't come ({ runs, cut })
+export function supRuns(fl) {
+  const at = fl.transit ? fl.transit.to : fl.at; if (!at) return { runs: null, cut: null };
+  const ds = Object.values(C.worlds).filter(w => w.owner === fl.owner && (w.lv.depot || 0) > 0 && travel(w.id, at) <= 2 * w.lv.depot).sort((a, b) => travel(a.id, at) - travel(b.id, at));
+  if (!ds.length) return { runs: null, cut: null };
+  if (!fl.transit && fleetsAt(at).some(o => hostile(o.owner, fl.owner) && o.ships.length && !bottled(o))) return { runs: null, cut: `blockaded at ${bodyOf(at).name}`, from: ds[0].id };
+  const ok = ds.find(w => !w.siege && !(w.raided != null && C.turn - w.raided < SUP.raidCut));
+  if (!ok) { const w = ds[0]; return { runs: null, cut: w.siege ? `${bodyOf(w.id).name} is under siege` : `${bodyOf(w.id).name} was raided`, from: w.id }; }
+  return { runs: ok.id, cut: null };
+}
+// a fleet's supply: { max, now, rate (weeks a week), place, runs, cut, weeksLeft }
+export function supInfo(fl) {
+  const max = supMax(fl), now = Math.min(max, fl.sup ?? max), place = supPlace(fl); let rate, runs = null, cut = null;
+  if (place === 'home') rate = SUP.home + SUP.depot * (C.worlds[fl.at].lv.depot || 0);
+  else if (place === 'ally') rate = SUP.ally; else if (place === 'system') rate = SUP.system;
+  else { const R = supRuns(fl); runs = R.runs; cut = R.cut; rate = -(fl.transit ? (fl.transit.mode === 'dark' ? SUP.dark : SUP.transit) : SUP.away) * (runs ? SUP.runs : 1); }
+  return { max, now, rate, place, runs, cut, weeksLeft: rate < 0 ? now / -rate : Infinity };
+}
+// the week's supply for one fleet, after its battles (finishTurn): fill or drain, rearm from the bar away from home,
+// wear away when empty. Rearming at home is paid in He-3 in the supply loop instead
+function supWeek(fl) {
+  const i = supInfo(fl), was = i.now; fl.sup = clamp(was + i.rate, 0, i.max);
+  if (i.place === 'home') return;
+  const miss = fl.ships.reduce((a, s) => a + (1 - s.ammo), 0) / Math.max(1, fl.ships.length);
+  if (miss > .02 && fl.sup > 0) { const cost = miss * SUP.rearm * TE.mod(fl.owner, 'rearm'), k = Math.min(1, fl.sup / cost); for (const s of fl.ships) s.ammo += (1 - s.ammo) * k; fl.sup = Math.max(0, fl.sup - cost); }
+  if (fl.sup <= 0 && !i.place) for (const s of fl.ships) { s.hp = Math.max(.3, s.hp - SUP.hull); s.crew = Math.max(.25, s.crew - SUP.crew); }
+  if (fl.owner === C.player) {
+    const at = fl.at || (fl.transit && fl.transit.to);
+    if (fl.sup <= 0 && was > 0) note(`${fl.name} has run out of supply${at ? ' at ' + bodyOf(at).name : ''}: its ships wear away each week and can't rearm until it reaches one of our worlds.`, 'bad', at);
+    else if (fl.sup < SUP.low && was >= SUP.low) note(`${fl.name} is low on supply: ${Math.round(fl.sup * 10) / 10} weeks left${i.cut ? ` (supply runs cut: ${i.cut})` : i.runs ? '' : ' and no Depot within reach'}.`, 'warnc', at);
+  }
+}
+// AI: a fleet away from home whose bar won't last the trip to its nearest port goes home
+function aiSupply(f) {
+  for (const fl of C.fleets) {
+    if (fl.owner !== f || fl.transit || fl.engage || fl.garrison) continue; const i = supInfo(fl); if (i.place || i.rate >= 0) continue;
+    const home = Object.values(C.worlds).filter(w => w.owner === f && !w.siege).sort((a, b) => travel(a.id, fl.at) - travel(b.id, fl.at))[0];
+    if (home && i.now <= travel(home.id, fl.at) * SUP.transit + 1) moveFleet(fl, home.id);
+  }
+}
+export const upkeep = fl => fl.ships.reduce((a, s) => a + (defsOf(fl.owner)[s.t]?.value || 50) * UPKEEP, 0) * (fl.ships.length > CM.capOf(fl) ? 1.5 : 1) * navalMul(fl.owner) * (fl.levy ? .3 : 1); /* a House pays most of its levy's keep */
 
 // ---------------------------------------------------------------- economy
 // G4: the working reserve of food a realm's granaries keep without loss: four weeks of what its crews and garrisons
 // eat (rations), between 600 and 1,500
 export const foodKeep = (f, rations) => clamp(4 * Math.max(0, rations ?? 0), 600, 1500);
 export function income(f) {
-  const o = { he: 0, ore: 0, ord: 0, man: 0, food: 0, alloy: 0, rare: 0, inf: 0, sci: 0 };
+  const o = { he: 0, man: 0, food: 0, alloy: 0, inf: 0, sci: 0 };
   for (const id in C.worlds) { const w = C.worlds[id]; if (w.owner !== f) continue; const y = yieldOf(w); for (const k in o) o[k] += y[k]; }
   o.he += EC.tradeSummary(f).net;
   for (const r of EC.REGIONS) if (EC.holdsRegion(f, r)) { const B = EC.REGION_BONUS[r]; if (B.inf) o.inf += B.inf; if (B.sci) o.sci += B.sci; }
@@ -212,12 +300,13 @@ export function income(f) {
   o.he -= EC.CHARTER.upkeep * ((C.charters && C.charters[f]) || 0);
   o.inf *= [.85, 1, 1.15, 1.25][C.tax ? C.tax[f] ?? 1 : 1]; // heavy taxes fill the coffers of influence too: the Silvers skim, and pay for it in favours
   o.inf -= EC.overSprawl(f); // an over-extended realm buys its administrators' loyalty
-  // the realm eats: crews afloat and garrisons ashore; a world under blockade feeds only itself
-  let rations = 0;
-  for (const fl of C.fleets) if (fl.owner === f) for (const s of fl.ships) rations += ((defsOf(f)[s.t] || {}).crew || 0) * s.crew / 400;
-  for (const id in C.worlds) { const w = C.worlds[id]; if (w.owner !== f) continue; rations += w.garrison / 1000; if (w.siege) { const y = yieldOf(w); if (y.food > 0) o.food -= y.food; } }
+  // E1: food feeds the armies: garrisons, legions aboard the fleets and legions fighting on a planet, 1 food per 200 men a
+  // week (ARMY_FOOD). Crews no longer eat from the granaries: their keep is in the fleet's He-3 upkeep. A world under
+  // blockade feeds only itself
+  const rations = armyMen(f) / ARMY_FOOD;
+  for (const id in C.worlds) { const w = C.worlds[id]; if (w.owner !== f) continue; if (w.siege) { const y = yieldOf(w); if (y.food > 0) o.food -= y.food; } }
   o.food -= rations;
-  if (o.food > 400) o.food = 400 + (o.food - 400) * .3; // G4: a glut. Of a weekly surplus beyond 400, only 30% reaches the granaries; the rest is sold cheap or rots in the fields
+  if (o.food > 300) o.food = 300 + (o.food - 300) * .15; // E1: crews no longer eat from the granaries, so the glut starts sooner and less of it keeps. G4: a glut. Of a weekly surplus beyond 400, only 30% reaches the granaries; the rest is sold cheap or rots in the fields
   // G4: food costs something to keep. Stores spoil 5% a week, and 60% of what lies above a working reserve (foodKeep) is
   // eaten each week, rising to all of it as the stores near the 3,000 cap: the cities eat their fill when granaries are full. Food used to climb to the 3,000 cap by week
   // 5-19 and sit there; now a store settles near the reserve plus 1.5 times the week's surplus
@@ -236,7 +325,7 @@ export function income(f) {
 // a world's depot (w.gens). When the He-3 runs out the shields go dark (w.shieldDark: the top levels that are dark;
 // war.dark[side]: that side's field generators in a planet war), and they light again when it can be paid.
 export const SHIELD_UPKEEP = 4, GEN_UPKEEP = 3;
-export const GEN = { name: 'Field generator', ore: 120, he: 60, rare: 8, t: 2, max: 2 /* in one yard's queue at once */ };
+export const GEN = { name: 'Field generator', alloy: 160, he: 60, t: 2, max: 2 /* in one yard's queue at once */ };
 export const shieldLit = w => Math.max(0, (w.shield || 0) - (w.shieldDark || 0));
 // the field generators set up in a planet war: planetwar.js counts them (S-G's PW.gensUp(war, side)); dark ones cost nothing
 const gensSet = (war, side) => typeof PW.gensUp === 'function' ? PW.gensUp(war, side) || 0 : 0;
@@ -262,11 +351,11 @@ export function canBuildGen(f, w) {
   if (w.owner !== f) return 'not your world'; if (w.siege) return 'the yards are under siege';
   if (!(w.lv.yard >= 1)) return 'needs a Shipyard';
   if ((w.gq || []).length >= GEN.max) return `the yards here build ${GEN.max} at a time`;
-  const r = C.fac[f].res; if (r.ore < GEN.ore || r.he < GEN.he || (r.rare || 0) < GEN.rare) return `need ${GEN.ore} ore, ${GEN.he} He-3, ${GEN.rare} rare metals`;
+  if (!canPay(C.fac[f].res, { alloy: GEN.alloy, he: GEN.he })) return `need ${costText({ alloy: GEN.alloy, he: GEN.he })}`;
   return null;
 }
 export function orderGen(f, w) {
-  const e = canBuildGen(f, w); if (e) return e; const r = C.fac[f].res, paid = { ore: GEN.ore, he: GEN.he, rare: GEN.rare };
+  const e = canBuildGen(f, w); if (e) return e; const r = C.fac[f].res, paid = { alloy: GEN.alloy, he: GEN.he };
   for (const k in paid) r[k] = (r[k] || 0) - paid[k]; (w.gq = w.gq || []).push({ left: GEN.t, paid }); return null;
 }
 export function cancelGen(f, w, i) { if (w.owner !== f) return 'not your world'; const q = (w.gq || [])[i]; if (!q) return 'nothing in the yards'; refund(f, q.paid); w.gq.splice(i, 1); return null; }
@@ -282,7 +371,7 @@ export function unloadGens(fl, n = Infinity) {
   fl.gens -= k; w.gens = (w.gens || 0) + k; return null;
 }
 // a world's place in the order its shields go dark: the capital last, then by what it yields
-const shieldRank = (f, w) => (w.id === CAPITAL[f] ? 1e6 : 0) + (yv => yv.he + yv.ore + yv.ord * .5 + yv.man * .2 + Math.max(0, yv.food) * .5 + (yv.alloy || 0) * 3 + (yv.rare || 0) * 5)(yieldOf(w));
+const shieldRank = (f, w) => (w.id === CAPITAL[f] ? 1e6 : 0) + (yv => yv.he + yv.alloy + yv.man * .2 + Math.max(0, yv.food) * .5)(yieldOf(w));
 // the start of the week (finishTurn, before the week's income): shields the He-3 can't pay for go dark, the field generators
 // first, then the Array levels from the least important city up (each world's top level first, the least valued worlds
 // first; the capital's first level last). When the stock can pay again they light, the most important first.
@@ -318,16 +407,14 @@ export function canBuild(f, w, k) {
   if (w.lv[k] === 0 && !w.bq.some(q => q.k === k) && usedSlots(w) >= w.slots) return 'no free building slots';
   if (B.needs && B.needs(w)) return B.needs(w);
   if ((k === 'mine' || k === 'farms') && bodyOf(w.id).gas) return 'a gas giant has no ground to dig or farm';
-  if (k === 'arsenal' && w.lv.arsenal >= 1 && !w.lv.foundry) return 'level 2 needs a Foundry here';
   if (k === 'yard' && w.lv.yard >= 2 && !w.lv.foundry) return 'level 3 needs a Foundry here';
   if (k === 'yard' && w.demil > C.turn) return `demilitarized by treaty for ${w.demil - C.turn} more weeks`;
-  if (k === 'grid' && w.lv.grid >= 1 && !w.lv.arsenal && !w.lv.foundry) return 'level 2 needs an Arsenal or Foundry here';
-  const r = C.fac[f].res, X = EC.BLD[k] || {};
-  if (r.ore < B.ore || r.he < B.he || (r.alloy || 0) < (X.alloy || 0) || (r.rare || 0) < (X.rare || 0)) return `need ${B.ore} ore, ${B.he} He-3${X.alloy ? ', ' + X.alloy + ' alloys' : ''}${X.rare ? ', ' + X.rare + ' rare metals' : ''}`;
+  if (k === 'grid' && w.lv.grid >= 1 && !w.lv.foundry) return 'level 2 needs a Foundry here';
+  const c = buildCost(k); if (!canPay(C.fac[f].res, c)) return `need ${costText(c)}`;
   return null;
 }
-export function startBuild(f, w, k) { const e = canBuild(f, w, k); if (e) return e; const B = BUILD[k], r = C.fac[f].res, X = EC.BLD[k] || {}; r.ore -= B.ore; r.he -= B.he; r.alloy -= X.alloy || 0; r.rare -= X.rare || 0; w.bq.push({ k, left: B.t, paid: { ore: B.ore, he: B.he, alloy: X.alloy || 0, rare: X.rare || 0 } }); return null; }
-// alloys and rare metals a hull needs, with Leviathan Keels taken off the capital keels
+export function startBuild(f, w, k) { const e = canBuild(f, w, k); if (e) return e; const c = buildCost(k); pay(C.fac[f].res, c); w.bq.push({ k, left: BUILD[k].t, paid: c }); return null; }
+// the alloy a hull needs beyond its frame (EC.HULL), with Leviathan Keels taken off the capital keels
 export const hullX = (f, t) => { const X = EC.HULL[t] || {}, k = (t === 'dread' || t === 'moonbreaker') ? TE.mod(f, 'dreadCost') : 1; return k === 1 ? X : Object.fromEntries(Object.entries(X).map(([a, v]) => [a, Math.round(v * k)])); };
 export function hullOK(f, w, t, cls) {
   const d = defsOf(f)[t]; if (!d || d.static) return 'unknown hull';
@@ -335,28 +422,30 @@ export function hullOK(f, w, t, cls) {
   if (w.lv.yard < TIER(t)) return `needs a level ${TIER(t)} shipyard`;
   if (t === 'moonbreaker' && w.id !== 'venus' && w.id !== 'ganymede' && !TE.mod(f, 'mbAny')) return 'only the yards at Venus and Ganymede can lay down a moonBreaker';
   if (d.limit && (C.fleets.some(fl => fl.owner === f && fl.ships.some(s => s.t === t)) || Object.values(C.worlds).some(x => x.owner === f && x.sq.some(q => q.t === t)))) return 'one per side';
-  const r = C.fac[f].res, p = hullCost(f, t, cls); if (r.he < p.he || r.ore < p.ore || r.man < p.man || (r.alloy || 0) < p.alloy || (r.rare || 0) < p.rare) return `need ${p.he} He-3 · ${p.ore} ore · ${Math.round(p.man).toLocaleString()} crew${p.alloy ? ' · ' + p.alloy + ' alloys' : ''}${p.rare ? ' · ' + p.rare + ' rare metals' : ''}`;
+  const p = hullCost(f, t, cls); if (!canPay(C.fac[f].res, p)) return `need ${costText({ alloy: p.alloy, man: p.man })}`;
   if (w.sq.length >= 4 + TE.mod(f, 'yardQ')) return 'yard queue full';
   return null;
 }
 export const buildWeeks = (f, t, cls) => Math.max(1, Math.ceil(((defsOf(f)[t] || DEFS[t]).time || 10) / 12 * TE.mod(f, 'build') * (cls ? (TE.classSpec(f, cls) || { time: 1 }).time : 1)));
 // what a hull of a class costs: the hull's price times what its fittings add
-export function hullCost(f, t, cls) { const d = defsOf(f)[t], X = hullX(f, t), k = cls ? (TE.classSpec(f, cls) || { cost: 1 }).cost : 1; return { he: Math.round(d.cost * k), ore: Math.round(d.ore * k), man: d.man, alloy: Math.round((X.alloy || 0) * k), rare: Math.round((X.rare || 0) * k) }; }
+// E1: a hull costs alloy (its frame, d.ore in the hull table, and the extras) and its crew; He-3 only keeps it (upkeep).
+// The zero keys stay until the screens stop reading them (UI Builder).
+export function hullCost(f, t, cls) { const d = defsOf(f)[t], X = hullX(f, t), k = cls ? (TE.classSpec(f, cls) || { cost: 1 }).cost : 1; return { he: 0, ore: 0, rare: 0, man: d.man, alloy: Math.round(((d.ore || 0) + (X.alloy || 0)) * k) }; }
 export function orderShip(f, w, t, cls) { const c = TE.classById(f, cls); if (c && c.hull !== t) cls = null; const e = hullOK(f, w, t, cls); if (e) return e; const p = hullCost(f, t, cls), r = C.fac[f].res; for (const k in p) r[k] = (r[k] || 0) - p[k]; w.sq.push({ t, cls: cls || undefined, left: buildWeeks(f, t, cls), paid: p }); return null; }
 // cancelling gives back everything paid, as Total War does: a building's last queued level, or a hull in the yards
-const refund = (f, p) => { const r = C.fac[f].res; for (const [k, v] of Object.entries(p)) r[k] = (r[k] || 0) + v; };
+const refund = (f, p) => { const r = C.fac[f].res; for (const [k, v] of Object.entries(E1(p))) r[k] = (r[k] || 0) + v; };
 export function cancelBuild(f, w, k) {
   if (w.owner !== f) return 'not your world'; let i = -1; for (let j = w.bq.length - 1; j >= 0; j--) if (w.bq[j].k === k) { i = j; break; } if (i < 0) return 'nothing queued';
-  const q = w.bq[i], B = BUILD[q.k], X = EC.BLD[q.k] || {}; refund(f, q.paid || { ore: B.ore, he: B.he, alloy: X.alloy || 0, rare: X.rare || 0 }); w.bq.splice(i, 1); return null;
+  const q = w.bq[i]; refund(f, q.paid || buildCost(q.k)); w.bq.splice(i, 1); return null;
 }
 export function cancelShip(f, w, i) {
   if (w.owner !== f) return 'not your world'; const q = w.sq[i]; if (!q) return 'nothing in the yards';
-  if (q.paid) refund(f, q.paid); else { const d = defsOf(f)[q.t], X = hullX(f, q.t); refund(f, { he: d.cost, ore: d.ore, man: d.man, alloy: X.alloy || 0, rare: X.rare || 0 }); }
+  refund(f, q.paid || hullCost(f, q.t, q.cls));
   w.sq.splice(i, 1); return null;
 }
 export const roster = f => FACTIONS[BLOCS[f]].roster.flat().map(e => e[0]).filter(t => t !== 'starshell'); /* haulers salvage wreck fields */
 
-const WANT = { he: 2500, ore: 2000, ord: 2500, man: 25000 };
+const WANT = { he: 2500, alloy: 1500, man: 25000 };
 
 // ---------------------------------------------------------------- orders
 export function moveWeeks(fl, to, forced) {
@@ -439,9 +528,9 @@ const leadOf = (L, fallback) => L.includes(C.player) ? C.player : fallback;
 export function refitClassCost(fl, ids, id) { const o = { alloy: 0, he: 0 }, c = TE.classById(fl.owner, id); if (!id) { for (const s of fl.ships) if (ids.includes(s.id) && (s.cls || s.fit)) { const x = TE.fitCost(defsOf(fl.owner)[s.t]); o.alloy += x.alloy; o.he += x.he; } return o; } if (!c) return o; for (const s of fl.ships) if (ids.includes(s.id) && s.t === c.hull && s.cls !== id) { const x = TE.fitCost(defsOf(fl.owner)[s.t]); o.alloy += x.alloy; o.he += x.he; } return o; }
 export function refitClass(fl, ids, id) {
   const e = canRefit(fl); if (e) return e;
-  if (!id) { const k = refitClassCost(fl, ids, ''), r = C.fac[fl.owner].res; if (r.alloy < k.alloy || r.he < k.he) return `needs ${k.alloy} alloys and ${k.he} He-3`; let n = 0; for (const s of fl.ships) if (ids.includes(s.id) && (s.cls || s.fit)) { s.cls = undefined; s.fit = undefined; n++; } r.alloy -= k.alloy; r.he -= k.he; return n ? null : 'every hull here already has the standard fit'; }
+  if (!id) { const k = refitClassCost(fl, ids, ''), r = C.fac[fl.owner].res; if (r.alloy < k.alloy || r.he < k.he) return `needs ${k.alloy} alloy`; let n = 0; for (const s of fl.ships) if (ids.includes(s.id) && (s.cls || s.fit)) { s.cls = undefined; s.fit = undefined; n++; } r.alloy -= k.alloy; r.he -= k.he; return n ? null : 'every hull here already has the standard fit'; }
   const c = TE.classById(fl.owner, id); if (!c) return 'no such class'; const k = refitClassCost(fl, ids, id), r = C.fac[fl.owner].res;
-  if (r.alloy < k.alloy || r.he < k.he) return `needs ${k.alloy} alloys and ${k.he} He-3`;
+  if (r.alloy < k.alloy || r.he < k.he) return `needs ${k.alloy} alloy`;
   let n = 0; for (const s of fl.ships) if (ids.includes(s.id) && s.t === c.hull && s.cls !== id) { s.cls = id; s.fit = undefined; n++; }
   r.alloy -= k.alloy; r.he -= k.he; return n ? null : 'no ' + (defsOf(fl.owner)[c.hull] || {}).name + ' here to refit';
 }
@@ -449,29 +538,29 @@ export function refitCost(fl, ids, k) { const o = { alloy: 0, he: 0 }; for (cons
 export function canRefit(fl) { const w = fl.at && C.worlds[fl.at]; if (fl.transit || !w || w.owner !== fl.owner) return 'only at a world of your own'; if (!w.lv.yard) return 'needs a shipyard'; if (w.siege) return 'not while besieged'; return null; }
 export function refit(fl, ids, k) {
   const e = canRefit(fl); if (e) return e; const c = refitCost(fl, ids, k), r = C.fac[fl.owner].res;
-  if (r.alloy < c.alloy || r.he < c.he) return `needs ${c.alloy} alloys and ${c.he} He-3`;
+  if (r.alloy < c.alloy || r.he < c.he) return `needs ${c.alloy} alloy`;
   let n = 0; for (const s of fl.ships) if (ids.includes(s.id) && (s.fit || 'standard') !== k && TE.fitOK(fl.owner, defsOf(fl.owner)[s.t], k)) { s.fit = k === 'standard' ? undefined : k; n++; }
   r.alloy -= c.alloy; r.he -= c.he; return n ? null : 'no hull here takes that fit';
 }
 // prize hulls broken up in a friendly yard or orbit: their plate and keels go back into the depots
-// G2: recommissioning a prize hull at a yard: ore for a third of her build, and a full crew from manpower. Returns true
+// G2: recommissioning a prize hull at a yard: alloy for a third of her build, and a full crew from manpower. Returns true
 // once she is ours; false if the treasury cannot pay yet (she waits, at her skeleton crew)
-export const recommissionCost = (f, s) => { const d = defsOf(f)[s.t] || DEFS[s.t] || {}; return { ore: Math.round((d.ore || 60) * .33), man: Math.round((1 - (s.crew ?? 0)) * (d.crew || 10)) }; };
+export const recommissionCost = (f, s) => { const d = defsOf(f)[s.t] || DEFS[s.t] || {}; return { alloy: Math.round(((d.ore || 60) + ((EC.HULL[s.t] || {}).alloy || 0)) * .33), man: Math.round((1 - (s.crew ?? 0)) * (d.crew || 10)) }; };
 export function recommission(f, s) {
-  const r = C.fac[f] && C.fac[f].res, c = recommissionCost(f, s); if (!r || r.ore < c.ore || r.man < c.man) return false;
-  r.ore -= c.ore; r.man -= c.man; s.prize = false; s.crew = 1; C.stats = C.stats || {}; C.stats.recommissioned = C.stats.recommissioned || {}; C.stats.recommissioned[f] = (C.stats.recommissioned[f] || 0) + 1; return true;
+  const r = C.fac[f] && C.fac[f].res, c = recommissionCost(f, s); if (!r || !canPay(r, c)) return false;
+  pay(r, c); s.prize = false; s.crew = 1; C.stats = C.stats || {}; C.stats.recommissioned = C.stats.recommissioned || {}; C.stats.recommissioned[f] = (C.stats.recommissioned[f] || 0) + 1; return true;
 }
-export const scrapValue = (f, s) => { const d = defsOf(f)[s.t] || DEFS[s.t] || {}; return { ore: Math.round((d.ore || 60) * .55 * (.4 + .6 * s.hp)), alloy: Math.round(((EC.HULL[s.t] || {}).alloy || 0) * .5 * (.4 + .6 * s.hp)) }; };
+export const scrapValue = (f, s) => { const d = defsOf(f)[s.t] || DEFS[s.t] || {}; return { ore: 0, alloy: Math.round(((d.ore || 60) * .55 + ((EC.HULL[s.t] || {}).alloy || 0) * .25) * (.4 + .6 * s.hp)) }; };
 export function scrapPrizes(fl, ids) {
   const w = fl.at && C.worlds[fl.at]; if (fl.transit || !w || w.owner !== fl.owner) return 'only in orbit at a world of your own';
   const L = fl.ships.filter(s => s.prize && (!ids || !ids.length || ids.includes(s.id))); if (!L.length) return 'no prize hulls to scrap';
-  const r = C.fac[fl.owner].res, o = { ore: 0, alloy: 0, n: L.length }; for (const s of L) { const v = scrapValue(fl.owner, s); o.ore += v.ore; o.alloy += v.alloy; }
-  r.ore += o.ore; r.alloy = (r.alloy || 0) + o.alloy; fl.ships = fl.ships.filter(s => !L.includes(s)); if (!fl.ships.length) { CM.relieve(fl, true); C.fleets = C.fleets.filter(f => f !== fl); }
+  const r = C.fac[fl.owner].res, o = { ore: 0, alloy: 0, n: L.length }; for (const s of L) o.alloy += scrapValue(fl.owner, s).alloy;
+  r.alloy = (r.alloy || 0) + o.alloy; fl.ships = fl.ships.filter(s => !L.includes(s)); if (!fl.ships.length) { CM.relieve(fl, true); C.fleets = C.fleets.filter(f => f !== fl); }
   return o;
 }
-export function splitFleet(fl, ids) { const ships = fl.ships.filter(s => ids.includes(s.id)); if (!ships.length || ships.length === fl.ships.length) return null; fl.ships = fl.ships.filter(s => !ids.includes(s.id)); const nf = { id: C.nid++, owner: fl.owner, name: autoName(fl.owner), at: fl.at, transit: null, ships, orders: null }; C.fleets.push(nf);
+export function splitFleet(fl, ids) { const ships = fl.ships.filter(s => ids.includes(s.id)); if (!ships.length || ships.length === fl.ships.length) return null; fl.ships = fl.ships.filter(s => !ids.includes(s.id)); const nf = { id: C.nid++, owner: fl.owner, name: autoName(fl.owner), at: fl.at, transit: null, ships, orders: null }; C.fleets.push(nf); nf.sup = Math.min(supMax(nf), fl.sup ?? supMax(fl)); fl.sup = Math.min(supMax(fl), fl.sup ?? supMax(fl)); /* E1-S: both keep the weeks they had */
   if ((fl.gens || 0) > genRoom(fl)) { const k = Math.min(fl.gens - genRoom(fl), genRoom(nf)); if (k > 0) { fl.gens -= k; nf.gens = k; } } /* S-C: field generators go with the hulls that can carry them */ return nf; }
-export function mergeFleets(a, b) { if (a.at !== b.at || a.transit || b.transit || a.owner !== b.owner || a === b) return; CM.onMerge(a, b); for (const g of C.agents || []) if (g.fleet === b.id) { if (AG.championOf(a)) { g.state = 'idle'; g.fleet = null; } else g.fleet = a.id; } a.ships.push(...b.ships); if (b.gens) a.gens = (a.gens || 0) + b.gens; if (b.legions) a.legions = (a.legions || 0) + b.legions; C.fleets.splice(C.fleets.indexOf(b), 1); }
+export function mergeFleets(a, b) { if (a.at !== b.at || a.transit || b.transit || a.owner !== b.owner || a === b) return; CM.onMerge(a, b); for (const g of C.agents || []) if (g.fleet === b.id) { if (AG.championOf(a)) { g.state = 'idle'; g.fleet = null; } else g.fleet = a.id; } const sa = (a.sup ?? supMax(a)) * a.ships.length, sb = (b.sup ?? supMax(b)) * b.ships.length; a.ships.push(...b.ships); a.sup = Math.min(supMax(a), (sa + sb) / a.ships.length); /* E1-S: the stores are pooled */ if (b.gens) a.gens = (a.gens || 0) + b.gens; if (b.legions) a.legions = (a.legions || 0) + b.legions; C.fleets.splice(C.fleets.indexOf(b), 1); }
 
 // ---------------------------------------------------------------- turn resolution
 // endTurn() advances everything, then returns the battles that must be fought; the caller resolves each
@@ -567,7 +656,7 @@ const sumStr = (id, o) => fleetsAt(id, o).reduce((a, f) => a + fleetStr(f), 0);
 export function leaveWrecks(res, lostV, n) {
   if (n < 4 && lostV < 1600) return null; C.wrecks = C.wrecks || {};
   const key = res.space ? 'sp' + res.space.id : res.world, old = C.wrecks[key];
-  const W = C.wrecks[key] = { key, loc: res.space ? JSON.parse(JSON.stringify(res.space.loc)) : res.world, at: res.space ? null : res.world, near: res.world, ore: Math.round((old ? old.ore : 0) + lostV * .22), alloy: Math.round((old ? old.alloy : 0) + lostV * .05), n: (old ? old.n : 0) + n, until: C.turn + 10 + Math.min(10, Math.round(n / 2)), t: C.turn };
+  const W = C.wrecks[key] = { key, loc: res.space ? JSON.parse(JSON.stringify(res.space.loc)) : res.world, at: res.space ? null : res.world, near: res.world, ore: 0 /* E1: all of it is alloy now */, alloy: Math.round((old ? (old.alloy || 0) + (old.ore || 0) : 0) + lostV * .32), n: (old ? old.n : 0) + n, until: C.turn + 10 + Math.min(10, Math.round(n / 2)), t: C.turn };
   syncWrecks(); return W;
 }
 export const wreckAt = id => (C.wrecks || {})[id] || null;
@@ -581,10 +670,10 @@ function wreckTick() {
       const fls = fleetsAt(W.at), w = C.worlds[W.at], take = {};
       for (const fl of fls) { const h = fl.ships.filter(s => s.t === 'hauler').length + fl.ships.filter(s => s.t === 'tender').length * .5; if (h) take[fl.owner] = (take[fl.owner] || 0) + h; }
       if (w && w.owner !== 'neu' && w.lv.yard && !w.siege) take[w.owner] = (take[w.owner] || 0) + .4;
-      for (const o in take) { if (!C.fac[o] || o === 'neu') continue; const ore = Math.min(W.ore, Math.round(70 * take[o])), alloy = Math.min(W.alloy, Math.round(14 * take[o])); if (ore + alloy <= 0) continue; W.ore -= ore; W.alloy -= alloy; C.fac[o].res.ore += ore; C.fac[o].res.alloy = (C.fac[o].res.alloy || 0) + alloy;
-        if (o === C.player && !W.told) { W.told = true; note(`Haulers strip the wreck field at ${bodyOf(W.at).name}: +${ore} ore, +${alloy} alloys this week.`, 'good', W.at); } }
+      for (const o in take) { if (!C.fac[o] || o === 'neu') continue; const alloy = Math.min(W.alloy + (W.ore || 0), Math.round(98 * take[o])); if (alloy <= 0) continue; W.alloy -= alloy; C.fac[o].res.alloy = (C.fac[o].res.alloy || 0) + alloy;
+        if (o === C.player && !W.told) { W.told = true; note(`Haulers strip the wreck field at ${bodyOf(W.at).name}: +${alloy} alloy this week.`, 'good', W.at); } }
     }
-    if (C.turn >= W.until || W.ore + W.alloy <= 0) delete C.wrecks[k];
+    if (C.turn >= W.until || (W.ore || 0) + W.alloy <= 0) delete C.wrecks[k];
   }
   syncWrecks();
 }
@@ -1075,17 +1164,18 @@ export function finishTurn() {
       // takes to build) and a full crew from our manpower; until then she keeps her skeleton crew and half her hull
       if (s.prize) { if (home && w.lv.yard && recommission(fl.owner, s)) { if (fl.owner === C.player) recom[fl.at] = (recom[fl.at] || 0) + 1; } else { if (home && s.hp < .5) s.hp = Math.min(.5, s.hp + .1); continue; } }
       if (home) { s.hp = Math.min(1, s.hp + (CM.has(fl, 'quarter') ? .6 : .3) * TE.mod(fl.owner, 'repair'));
-        if (s.sub) { const k = (CM.has(fl, 'quarter') ? .6 : .3) * TE.mod(fl.owner, 'repair') * (w.lv.yard ? 1 : .5); for (const q in s.sub) if (w.lv.yard || (q !== 'shld' && q !== 'bridge')) s.sub[q] = Math.min(1, s.sub[q] + k); if (Object.values(s.sub).every(v => v >= 1)) delete s.sub; } /* shields and bridges need a yard; the rest the crews can mend */ const need = (1 - s.crew) * ((defsOf(fl.owner)[s.t]?.crew) || 10); if (r.man > need) { r.man -= need; s.crew = 1; } const ord = (1 - s.ammo) * 60 + (s.nukes != null ? (1 - s.nukes) * 120 : 0); if (r.ord > ord) { r.ord -= ord; s.ammo = 1; s.nukes = null; } const H = s.hangar && hangarOf(fl.owner, s); if (H) { let he = 0, man = 0; for (const k of CRAFT) { const n = Math.max(0, (H.load[k] || 0) - (H.cur[k] || 0)); he += n * (REPLACE_COST[k] || 0); man += n * (REPLACE_MAN[k] || 0); } if (r.he >= he && r.man >= man) { r.he -= he; r.man -= man; s.hangar = null; } } else if (s.hangar === undefined) s.hangar = null; }
-      else if (!fl.transit) s.crew = Math.max(.3, s.crew - .01);
+        if (s.sub) { const k = (CM.has(fl, 'quarter') ? .6 : .3) * TE.mod(fl.owner, 'repair') * (w.lv.yard ? 1 : .5); for (const q in s.sub) if (w.lv.yard || (q !== 'shld' && q !== 'bridge')) s.sub[q] = Math.min(1, s.sub[q] + k); if (Object.values(s.sub).every(v => v >= 1)) delete s.sub; } /* shields and bridges need a yard; the rest the crews can mend */ const need = (1 - s.crew) * ((defsOf(fl.owner)[s.t]?.crew) || 10); if (r.man > need) { r.man -= need; s.crew = 1; } const he3 = ((1 - s.ammo) * 20 + (s.nukes != null ? (1 - s.nukes) * 40 : 0)) * TE.mod(fl.owner, 'rearm'); if (r.he > he3) { r.he -= he3; s.ammo = 1; s.nukes = null; } /* E1: rearming at home costs He-3 */ const H = s.hangar && hangarOf(fl.owner, s); if (H) { let he = 0, man = 0; for (const k of CRAFT) { const n = Math.max(0, (H.load[k] || 0) - (H.cur[k] || 0)); he += n * (REPLACE_COST[k] || 0); man += n * (REPLACE_MAN[k] || 0); } if ((r.alloy || 0) >= he && r.man >= man) { r.alloy -= he; r.man -= man; s.hangar = null; } /* E1: new craft are built of alloy (REPLACE_COST, priced in He-3 before) */ } else if (s.hangar === undefined) s.hangar = null; }
     }
+    supWeek(fl); // E1-S
   }
-  for (const id in recom) note(`${recom[id]} prize hull${recom[id] === 1 ? '' : 's'} recommissioned at ${bodyOf(id).name}: crewed from our manpower, refitted with our ore. In service.`, 'good', id);
-  EC.govTick(); EC.treasuryTick(); CM.attrition(); CM.wearyTick(); CM.cmdrTick(); RU.tick(); P.tick(); AG.tick(); ST.tick(); CQ.tick(); SR.tick(); QS.tick(); wreckTick();
+  for (const id in recom) note(`${recom[id]} prize hull${recom[id] === 1 ? '' : 's'} recommissioned at ${bodyOf(id).name}: crewed from our manpower, refitted with our alloy. In service.`, 'good', id);
+  EC.govTick(); EC.treasuryTick(); /* E1-S: the supply bar replaces CM.attrition() */ CM.wearyTick(); CM.cmdrTick(); RU.tick(); P.tick(); AG.tick(); ST.tick(); CQ.tick(); SR.tick(); QS.tick(); wreckTick();
   for (const f of ['rep', 'soc', 'rim']) {
+    foldOld(C.fac[f].res); // E1: salvage and old code paths still pay in ore and ordnance
     shieldPower(f); // S-C: the shields the He-3 can't pay for go dark, or light again
     const inc = income(f), r = C.fac[f].res, r0 = Object.assign({}, r); C.fac[f].lastInc = inc;
     for (const k in inc) r[k] += inc[k];
-    for (const k of ['inf', 'ore', 'alloy', 'rare', 'ord']) if (r[k] < 0) r[k] = 0;
+    for (const k of ['inf', 'alloy']) if (r[k] < 0) r[k] = 0;
     if (r.he < 0) { r.he = 0; if (f === C.player) note('Helium-3 reserves are empty: the fleet cannot be fuelled. Ships lose crew to desertion.', 'bad'); for (const fl of C.fleets) if (fl.owner === f) for (const s of fl.ships) s.crew = Math.max(.3, s.crew - .05); }
     r.food = Math.max(-2000, Math.min(3000, r.food)); EC.spoil(f); TE.tick(f);
     C.fac[f].delta = {}; for (const k in r) C.fac[f].delta[k] = r[k] - (r0[k] || 0); // how each stock actually moved this week (the top bar reads it)
@@ -1158,33 +1248,33 @@ export function acceptRimAlliance() {
 const owns = (f, id) => C.worlds[id].owner === f, noFoeAt = (f, id) => !fleetsAt(id).some(o => hostile(f, o.owner));
 export const OBJECTIVES = {
   rep: [
-    { id: 'helio', text: 'Break the Heliopolis Garrison over Mercury', done: () => noFoeAt('rep', 'mercury'), reward: { he: 300, ord: 200 } },
-    { id: 'mercury', text: 'Drop the Iron Rain and take Mercury', done: () => owns('rep', 'mercury'), reward: { ore: 400, man: 3000 } },
-    { id: 'venus', get text() { return C.ahist ? 'Take Venus before the Ash Lord dies' : `Take Venus before the Ash Lord dies (week ${SR.ashWeek()})`; }, avail: () => C.turn <= SR.ashWeek(), done: () => owns('rep', 'venus'), reward: { he: 1500, ore: 800 } },
-    { id: 'ready', text: 'Hold Ceres and Mars with fleets in orbit when the Rim comes', avail: () => relOf('rep', 'rim') === 'war', done: () => fleetsAt('ceres', 'rep').length > 0 && fleetsAt('mars', 'rep').length > 0, reward: { ord: 600 } },
+    { id: 'helio', text: 'Break the Heliopolis Garrison over Mercury', done: () => noFoeAt('rep', 'mercury'), reward: { he: 300, alloy: 70 } },
+    { id: 'mercury', text: 'Drop the Iron Rain and take Mercury', done: () => owns('rep', 'mercury'), reward: { alloy: 400, man: 3000 } },
+    { id: 'venus', get text() { return C.ahist ? 'Take Venus before the Ash Lord dies' : `Take Venus before the Ash Lord dies (week ${SR.ashWeek()})`; }, avail: () => C.turn <= SR.ashWeek(), done: () => owns('rep', 'venus'), reward: { he: 1500, alloy: 800 } },
+    { id: 'ready', text: 'Hold Ceres and Mars with fleets in orbit when the Rim comes', avail: () => relOf('rep', 'rim') === 'war', done: () => fleetsAt('ceres', 'rep').length > 0 && fleetsAt('mars', 'rep').length > 0, reward: { alloy: 200 } },
     { id: 'io', text: 'Take Io, seat of the Rim Dominion', avail: () => relOf('rep', 'rim') === 'war', done: () => owns('rep', 'io'), reward: { he: 2000 } },
   ],
   soc: [
     { id: 'relieve', text: 'Relieve Mercury: drive the White Fleet from its orbit', done: () => !fleetsAt('mercury', 'rep').length, reward: { he: 300, man: 2000 } },
-    { id: 'hold', text: 'Hold Mercury and Venus until the Ash Lord’s last days (week 40)', avail: () => C.turn <= 40, done: () => C.turn >= 40 && owns('soc', 'mercury') && owns('soc', 'venus'), reward: { he: 1000, ore: 600 } },
+    { id: 'hold', text: 'Hold Mercury and Venus until the Ash Lord’s last days (week 40)', avail: () => C.turn <= 40, done: () => C.turn >= 40 && owns('soc', 'mercury') && owns('soc', 'venus'), reward: { he: 1000, alloy: 600 } },
     { id: 'earth', text: 'Take Earth from the Republic', done: () => owns('soc', 'earth'), reward: { he: 1500, man: 6000 } },
     { id: 'luna', text: 'Take Luna, seat of the Republic', done: () => owns('soc', 'luna'), reward: { he: 2000 } },
   ],
   rim: [
     { id: 'build', text: 'Arm the Dominion: field 8,000 fleet strength', done: () => C.fleets.filter(f => f.owner === 'rim').reduce((a, f) => a + fleetStr(f), 0) >= 8000, reward: { he: 600 } },
-    { id: 'ceres', text: 'Take Ceres, the gate to the Core', avail: () => relOf('rim', 'rep') === 'war', done: () => owns('rim', 'ceres'), reward: { he: 1200, ore: 800 } },
-    { id: 'earth', text: 'Take Earth', avail: () => relOf('rim', 'rep') === 'war', done: () => owns('rim', 'earth'), reward: { man: 8000, ore: 800 } },
+    { id: 'ceres', text: 'Take Ceres, the gate to the Core', avail: () => relOf('rim', 'rep') === 'war', done: () => owns('rim', 'ceres'), reward: { he: 1200, alloy: 800 } },
+    { id: 'earth', text: 'Take Earth', avail: () => relOf('rim', 'rep') === 'war', done: () => owns('rim', 'earth'), reward: { man: 8000, alloy: 800 } },
     { id: 'luna', text: 'Take Luna, seat of the Republic', avail: () => relOf('rim', 'rep') === 'war', done: () => owns('rim', 'luna'), reward: { he: 2000 } },
   ],
 };
-const RNAME = { he: 'He-3', ore: 'ore', ord: 'ordnance', man: 'manpower', food: 'food', alloy: 'alloys', rare: 'rare metals', inf: 'influence', sci: 'research' };
-export const rewardText = r => Object.entries(r).map(([k, v]) => `+${v.toLocaleString()} ${RNAME[k]}`).join(' · ');
+const RNAME = { he: 'He-3', man: 'manpower', food: 'food', alloy: 'alloy', inf: 'influence', sci: 'research' };
+export const rewardText = r => Object.entries(E1(r)).map(([k, v]) => `+${v.toLocaleString()} ${RNAME[k]}`).join(' · ');
 const objList = f => threatObjs(f).concat(SR.objectives(f), OBJECTIVES[f] || []);
 export function activeObjectives(f = C.player) { C.objDone = C.objDone || {}; return objList(f).filter(o => !C.objDone[o.id] && (!o.avail || o.avail())).concat(ST.missionsOf(f)); }
 export function checkObjectives() {
   const f = C.player; C.objDone = C.objDone || {};
   for (const o of objList(f)) if (!C.objDone[o.id] && (!o.avail || o.avail()) && o.done()) {
-    C.objDone[o.id] = C.turn; const r = C.fac[f].res; for (const k in o.reward) r[k] += o.reward[k];
+    C.objDone[o.id] = C.turn; const r = C.fac[f].res; for (const [k, v] of Object.entries(E1(o.reward))) r[k] = (r[k] || 0) + v;
     note(`Objective complete: ${o.text}. ${rewardText(o.reward)}.`, 'gold');
   }
   // the threats the player was warned of: held, or lost
@@ -1381,16 +1471,31 @@ function opIntel(f, op, fls) {
   note(`${named ? big.name + ' is' : BLOC_NAME[f] + '’s fleets are'} massing at ${mn}${seen.length > 1 ? `: ${seen.length} fleets so far` : ''}.${mine ? ` Our agents believe the blow will fall on ${bodyOf(op.tgt).name}.` : ''}`, mine ? 'bad' : 'gold', op.muster, mine ? { title: `${named ? big.name : 'An offensive'} massing at ${mn}`, kind: 'war' } : null);
   if (mine) { C.threats = (C.threats || []).filter(x => x.f !== f); C.threats.push({ id: 'th' + (C.nid++), f, tgt: op.tgt, muster: op.muster, t: C.turn, until: C.turn + 12 }); }
 }
-const threatObjs = f => f !== C.player ? [] : (C.threats || []).map(th => ({ id: th.id, threat: th, text: `Hold ${bodyOf(th.tgt).name} against the ${BLOC_NAME[th.f].replace('The ', '')} offensive${th.launched ? '' : ' massing at ' + bodyOf(th.muster).name}`, avail: () => owns(f, th.tgt), done: () => C.turn >= th.until && owns(f, th.tgt), reward: { inf: 30, man: 3000, ord: 400 } }));
+const threatObjs = f => f !== C.player ? [] : (C.threats || []).map(th => ({ id: th.id, threat: th, text: `Hold ${bodyOf(th.tgt).name} against the ${BLOC_NAME[th.f].replace('The ', '')} offensive${th.launched ? '' : ' massing at ' + bodyOf(th.muster).name}`, avail: () => owns(f, th.tgt), done: () => C.turn >= th.until && owns(f, th.tgt), reward: { inf: 30, man: 3000, alloy: 133 } }));
+// E1: a power short of He-3 lays up its least valuable hulls in its own ports (their crews go home, their plate to the
+// depots), sparing flagships and moonBreakers, until the keep it saves covers `need` a week. Returns the He-3 saved
+function aiLayUp(f, need) {
+  let saved = 0; const L = [];
+  // hulls in its own ports go first; then, if that isn't enough, hulls anywhere not under way (paid off where they lie)
+  for (const fl of C.fleets) if (fl.owner === f && !fl.transit && !fl.engage) { const home = C.worlds[fl.at] && C.worlds[fl.at].owner === f; for (const s of fl.ships) if (s.t !== 'moonbreaker' && !s.flag) L.push({ fl, s, home, v: (defsOf(f)[s.t] || {}).value || 50 }); }
+  L.sort((a, b) => (b.home - a.home) || a.v - b.v);
+  for (const x of L) { if (saved >= need) break; const u0 = upkeep(x.fl); x.fl.ships = x.fl.ships.filter(s => s !== x.s); if (x.home) C.fac[f].res.alloy = (C.fac[f].res.alloy || 0) + scrapValue(f, x.s).alloy; saved += u0 - upkeep(x.fl); }
+  for (const fl of C.fleets.filter(fl => fl.owner === f && !fl.ships.length)) { CM.relieve(fl, true); C.fleets = C.fleets.filter(o => o !== fl); }
+  return saved;
+}
 function aiTurn(f) {
   const r = C.fac[f].res, mine = Object.values(C.worlds).filter(w => w.owner === f), agg = [.75, 1, 1.25][C.difficulty] || 1, D = RU.docOf(f), rally = {}; // rally: strength already sent to meet a threat, by world
   const targetValOwn = (f, w) => (w.id === CAPITAL[f] ? 3 : 1) + (w.gun + w.shield) * .1 + (bodyOf(w.id).pop || 0) / 400;
   EC.aiEconomy(f); TE.aiTech(f); AG.aiAgents(f); aiCourt(f);
+  // E1: the He-3 a power has after its upkeep sets how big a navy it keeps (upk: the fleets' keep; heNet: the week's He-3
+  // after it). Short, it lays up its least valuable hulls before its crews desert; it builds Skimmers when the margin is thin
+  const upk = C.fleets.filter(fl => fl.owner === f).reduce((a, fl) => a + upkeep(fl), 0); let heNet = income(f).he;
+  if (r.he + heNet * 4 < 0) heNet += aiLayUp(f, 5 - (r.he / 4 + heNet)); // a little to spare, so the vaults fill again
   // build up: fill slots with what the economy lacks; yards and defences on the front, more of them under a cautious ruler
   for (const w of mine) {
     if (w.bq.length || w.siege) continue;
-    const fr = frontier(w), rich = r.he > 8000 && r.ore > 2500, dk = D.def * (rich ? 1.6 : 1); // a full treasury buys walls
-    const need = [['skimmer', r.he < 600 ? 3 : 1], ['mine', r.ore < 500 ? 3 : 1], ['arsenal', r.ord < 800 ? 2 : .5], ['farms', r.food < 0 ? 3 : .2], ['barracks', r.man < 6000 ? 4 : r.man < 15000 ? 2.5 : .5], ['yard', r.he > 8000 ? 1.4 : w.id === CAPITAL[f] ? 1.2 : .25], ['grid', (fr ? 2 : rich ? .8 : .3) * dk], ['array', (fr ? 1.5 : rich ? .6 : .2) * dk], ['fort', (fr ? 1 : rich ? .6 : .2) * dk], ['foundry', r.alloy < 300 ? 3.2 : r.alloy < 900 ? 1.2 : .2], ['court', EC.overSprawl(f) > 0 ? 4 : EC.adminCap(f) - EC.sprawl(f) < 3 ? 1.6 : .1], ['lab', rich ? 1.2 : .2]]
+    const fr = frontier(w), rich = r.alloy > 5000 && r.man > 40000, dk = D.def * (rich ? 1.6 : 1); // full depots buy walls
+    const need = [['skimmer', heNet < upk * .15 ? 3 : 1], ['mine', r.alloy < 1000 ? 3 : 1], ['depot', !w.lv.depot && (fr || w.id === CAPITAL[f]) ? 1.5 : .1], ['farms', (C.fac[f].lastInc || {}).food < 0 || r.food < 300 ? 3 : .2], ['barracks', r.man < 6000 ? 4 : r.man < 15000 ? 2.5 : .5], ['yard', r.alloy > 6000 ? 1.4 : w.id === CAPITAL[f] ? 1.2 : .25], ['grid', (fr ? 2 : rich ? .8 : .3) * dk], ['array', (fr ? 1.5 : rich ? .6 : .2) * dk], ['fort', (fr ? 1 : rich ? .6 : .2) * dk], ['foundry', r.alloy < 600 ? 2.5 : r.alloy < 1800 ? 1.2 : .2], ['court', EC.overSprawl(f) > 0 ? 4 : EC.adminCap(f) - EC.sprawl(f) < 3 ? 1.6 : .1], ['lab', rich ? 1.2 : .2]]
       .map(([k, v]) => [k, BUILD[k].work ? v * (k === 'barracks' ? Math.min(1.2, EC.levyOf(w.id) * 1.5) : k === 'skimmer' ? EC.skimMul(w.id) * 1.1 : EC.workOf(w.id) * 1.1) : v]) // works go where the hands are
       .filter(([k]) => !canBuild(f, w, k)).sort((a, b) => b[1] - a[1] + (rnd() - .5));
     if (need.length && rnd() < .7) startBuild(f, w, need[0][0]);
@@ -1401,17 +1506,19 @@ function aiTurn(f) {
   const hoard = clamp((r.he - 6000) / 10000, 0, 1.5); // He-3 sitting in the vaults is a fleet not built: a rich power arms
   const peaceCap = atWar || r.he > 15000 ? Infinity : Math.max(...['rep', 'soc', 'rim'].filter(o => o !== f).map(aiStr)) * .9 * D.build * (1 + hoard);
   if (aiStr(f) < peaceCap) for (const w of mine) {
-    if (w.lv.yard < 1 || w.sq.length >= (r.he > 3000 ? 4 : 2) || w.siege) continue;
+    if (w.lv.yard < 1 || w.sq.length >= (r.alloy > 3000 ? 4 : 2) || w.siege) continue;
     const opts = roster(f).filter(t => !hullOK(f, w, t)); if (!opts.length) continue;
     const pods = C.fleets.filter(fl => fl.owner === f).reduce((a, fl) => a + fl.ships.filter(s => defsOf(f)[s.t].troops).length, 0);
     const sieges = Object.values(C.worlds).filter(x => x.siege && x.siege.by === f).length;
     const stalled = Object.keys(C.aiTries || {}).filter(k => k.startsWith(f + '>') && aiStalled(f, k.slice(f.length + 1))).length;
     const pick = pods < 4 + (sieges + stalled) * 4 && opts.includes('boarder') && rnd() < .7 ? 'boarder' : opts.sort((a, b) => (defsOf(f)[b].value || 0) - (defsOf(f)[a].value || 0))[Math.floor(rnd() * Math.min(3, opts.length))];
     const cl = TE.classesOf(f).filter(c => c.hull === pick && TE.SLOTS.every(S => !TE.optWhy(f, defsOf(f)[pick], S.k, c.s[S.k]))), cls = cl.length && rnd() < .8 ? cl[Math.floor(rnd() * cl.length)].id : null;
-    if (r.he > hullCost(f, pick, cls).he * 1.1 && navalUsed(f) + hullSize(f, pick) <= navalCap(f)) orderShip(f, w, pick, cls);
+    const u = (defsOf(f)[pick].value || 50) * UPKEEP; // E1: it builds a hull only if the He-3 still pays its keep, or the vaults hold 10 weeks of it
+    if ((heNet - u >= 0 || r.he > 10 * (upk + u)) && navalUsed(f) + hullSize(f, pick) <= navalCap(f) && !orderShip(f, w, pick, cls)) heNet -= u;
   }
   if (r.alloy > 1500 && rnd() < .25) for (const fl of C.fleets) if (fl.owner === f && !canRefit(fl)) { for (const c of TE.classesOf(f)) { if (!TE.SLOTS.every(S => !TE.optWhy(f, defsOf(f)[c.hull], S.k, c.s[S.k]))) continue; const ids = fl.ships.filter(s => !s.fit && !s.cls && s.t === c.hull).map(s => s.id); if (ids.length) refitClass(fl, ids, c.id); } }
   // war: fleets at home look for the best target they can beat; besiegers with troops drop the Iron Rain
+  aiSupply(f); // E1-S: fleets whose supply won't last go home first
   const fls = C.fleets.filter(fl => fl.owner === f && !fl.transit && !fl.levy && !fl.raid); /* levies follow their Houses; raiders are out */
   if (atWar) for (const fl of fls) if (!fl.garrison && hangarHome(fl)) aiLoad(fl); /* at war, the carriers of the field fleets refit to invade */
   if (atWar) { const rd = CQ.aiRaid(f, fls); if (rd) fls.splice(fls.indexOf(rd), 1); } CQ.aiLevy(f); if (atWar) aiRecall(f, D);
@@ -1503,5 +1610,7 @@ function aiTurn(f) {
   }
 }
 // the AI keeps its court in hand: honours for the unhappiest group when it can spare the influence
-function aiCourt(f) { const r = C.fac[f].res, G = P.groupsOf(f); if (!G.length || r.inf < 80) return; const g = G.slice().sort((a, b) => a.sat - b.sat)[0]; if (g.sat < 35) P.honour(f, g.id); }
+function aiCourt(f) { const r = C.fac[f].res, G = P.groupsOf(f); if (!G.length || r.inf < 80) return; const g = G.slice().sort((a, b) => a.sat - b.sat)[0]; if (g.sat < 35) P.honour(f, g.id);
+  // influence piling up past what the court can use goes to the factions: a rich court buys favour until it is spent down
+  for (let k = 0; k < 6 && r.inf > EC.STORE.inf * .7; k++) { const h = G.slice().sort((a, b) => a.sat - b.sat)[0]; if (h.sat >= 95 || P.honour(f, h.id)) break; } }
 const frontier = w => Object.values(C.worlds).some(o => hostile(o.owner, w.owner) && o.owner !== 'neu' && travel(o.id, w.id) <= 3);

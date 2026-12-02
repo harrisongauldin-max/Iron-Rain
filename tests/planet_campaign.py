@@ -24,7 +24,7 @@ The shields (S-C, claude/shields.md), on a fresh campaign first:
   - a dark shield: with the stock empty and the week short, the least important levels go dark first and the capital's
     stays lit; a dark level costs nothing and drops out of the world's defence (defStr); a week with the He-3 short goes
     dark through finishTurn with a dispatch, and a week with the stock refilled lights them all again;
-  - field generators: refused without a Shipyard, ordered at one for 120 ore, 60 He-3 and 8 rare metals, finished in 2
+  - field generators: refused without a Shipyard, ordered at one for 160 alloy and 60 He-3 (E1), finished in 2
     weeks, aboard a fleet or in the depot; taken off and back aboard; once planetwar.js counts set-up generators
     (PW.gensUp, S-G), each set up costs 3 He-3 a week;
   - and in the war above: a generator aboard the Rain's fleet goes down with the landings (war.gensIn), and the war carries
@@ -72,11 +72,11 @@ SHIELD_JS = """async()=>{
   const yard=mine().filter(w=>w.lv.yard>=1 && !w.siege).sort((a,b)=>b.lv.yard-a.lv.yard)[0], noyard=mine().find(w=>!w.lv.yard);
   if (noyard && !/Shipyard/.test(K.canBuildGen(me,noyard)||'')) out.fails.push('a generator could be ordered at a world without a Shipyard');
   if (!yard) out.fails.push('no world of ours with a Shipyard'); else {
-    Object.assign(r,{ore:Math.max(r.ore,1000), he:Math.max(r.he,1000), rare:Math.max(r.rare||0,50)});
-    const b0={ore:r.ore, he:r.he, rare:r.rare}, e=K.orderGen(me,yard);
+    Object.assign(r,{alloy:Math.max(r.alloy||0,1000), he:Math.max(r.he,1000)});
+    const b0={alloy:r.alloy, he:r.he}, e=K.orderGen(me,yard);
     if (e) out.fails.push('ordering a generator: '+e); else {
-      const paid={ore:b0.ore-r.ore, he:b0.he-r.he, rare:b0.rare-r.rare}; out.gen={at:yard.id, paid};
-      if (paid.ore!==120||paid.he!==60||paid.rare!==8) out.fails.push('a generator cost '+JSON.stringify(paid));
+      const paid={alloy:b0.alloy-r.alloy, he:b0.he-r.he}; out.gen={at:yard.id, paid};
+      if (paid.alloy!==160||paid.he!==60) out.fails.push('a generator cost '+JSON.stringify(paid));
       const count=()=>(yard.gens||0)+C.fleets.filter(f=>f.owner===me).reduce((a,f)=>a+(f.gens||0),0), n0=count();
       wk(); const n1=count(); wk(); const n2=count(); out.gen.after={w1:n1-n0, w2:n2-n0, depot:yard.gens||0};
       if (n1!==n0) out.fails.push('the generator was finished in under 2 weeks');

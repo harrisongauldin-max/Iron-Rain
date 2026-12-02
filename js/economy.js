@@ -20,9 +20,9 @@ export const ESTATES = {
   mid:    { name: 'Silvers & Coppers',  col: '#c3cad2', work: 'Commerce and bureaucracy: trade, and taxes collected',                  out: 'trade' },
   blue:   { name: 'Blues',              col: '#5d9fe0', work: 'Pilots and crews: new hulls leave the yards fully crewed',              out: 'crew' },
   green:  { name: 'Greens',             col: '#6cc070', work: 'Technicians and programmers: research',                               out: 'sci' },
-  orange: { name: 'Oranges',            col: '#ea8a3b', work: 'Engineers: foundries, arsenals and shipyards',                         out: 'alloy' },
+  orange: { name: 'Oranges',            col: '#ea8a3b', work: 'Engineers: foundries, depots and shipyards',                         out: 'alloy' },
   war:    { name: 'Grays & Obsidians',  col: '#9a9aa6', work: 'Soldiers: manpower and the garrison',                                 out: 'man' },
-  red:    { name: 'Reds & lowColors',   col: '#cf4532', work: 'Labour: mines, He-3, farms. Reds, Browns, Pinks and Yellows',        out: 'ore' },
+  red:    { name: 'Reds & lowColors',   col: '#cf4532', work: 'Labour: mines, He-3, farms. Reds, Browns, Pinks and Yellows',        out: 'alloy' },
 };
 export const EK = Object.keys(ESTATES);
 // how each estate stops working: Golds do not strike, they withdraw
@@ -70,18 +70,19 @@ export const skimMul = id => { const b = bodyOf(id); if (b.gas) return 1.6; if (
 // ---------------------------------------------------------------- strategic resources
 // Rare metals, from deep mines: the stuff of shield arrays, torch drives and capital keels
 export const RARE = { mercury: 7, ceres: 5, europa: 4, thebe: 3, iapetus: 2, pluto: 2, deimos: 1, enceladus: 1, triton: 1, vesta: 2, pallas: 2, hygiea: 1, umbriel: 3, haumea: 2, eris: 2, makemake: 1, charon: 1, amalthea: 1 };
-// what a hull costs beyond He-3, ore and crew
-export const HULL = { destroyer: { alloy: 20 }, raider: { alloy: 10 }, torch: { alloy: 45, rare: 5 }, dread: { alloy: 120, rare: 25 }, moonbreaker: { alloy: 400, rare: 100 } };
-export const BLD = { yard: { alloy: 60 }, grid: { alloy: 30 }, array: { alloy: 30, rare: 6 }, fort: { alloy: 40 }, foundry: {}, court: {}, lab: { alloy: 20 } };
+// E1: the alloy a hull needs beyond its frame (the hull table's `ore`): the old alloys at 2:1 and rare metals at 1:5
+export const HULL = { destroyer: { alloy: 40 }, raider: { alloy: 20 }, torch: { alloy: 115 }, dread: { alloy: 365 }, moonbreaker: { alloy: 1300 } };
+// E1: a building's whole cost is in camp.js BUILD (alloy and manpower); this table is filled from it, for the screens
+export const BLD = {};
 
 // ---------------------------------------------------------------- regions
 export const REGIONS = ['The Core', 'The Belt', 'Jupiter', 'Saturn', 'The Outer Giants', 'The Far Ink'];
 export const regionOf = id => WD(id).region;
 export const REGION_BONUS = {
   'The Core':         { name: 'Hegemon of the Core', desc: '+8 influence a week, and every Core estate +5 loyalty', loy: 5, inf: 8 },
-  'The Belt':         { name: 'Lord of the Lanes',    desc: 'Pirates take half as much of your trade; +50% rare metals in the Belt', pirate: .5, rare: 1.5 },
+  'The Belt':         { name: 'Lord of the Lanes',    desc: 'Pirates take half as much of your trade; +25% alloy in the Belt', pirate: .5, alloy: 1.25 },
   'Jupiter':          { name: 'Moon Lord of Jupiter', desc: '+25% He-3 and +15% manpower from the Jovian worlds', he: 1.25, man: 1.15 },
-  'Saturn':           { name: 'Moon Lord of Saturn',  desc: '+25% food and ordnance from the Saturnian worlds', food: 1.25, ord: 1.25 },
+  'Saturn':           { name: 'Moon Lord of Saturn',  desc: '+25% food and manpower from the Saturnian worlds', food: 1.25, man: 1.25 },
   'The Outer Giants': { name: 'Warden of the Giants', desc: '+25% He-3 from Uranus, Neptune and Triton', he: 1.25 },
   'The Far Ink':      { name: 'Warden of the Far Ink',desc: '+3 research a week', sci: 3 },
 };
@@ -92,8 +93,8 @@ const rb = (w, k) => { const r = regionOf(w.id), B = REGION_BONUS[r]; return B &
 // ---------------------------------------------------------------- designations
 export const DESIG = {
   none:    { name: 'No designation',   desc: 'The world works as it always has' },
-  mine:    { name: 'Mining world',     desc: '+25% ore, He-3 and rare metals; Reds +4 loyalty',     mul: { ore: 1.25, he: 1.25, rare: 1.25 }, loy: { red: 4 } },
-  forge:   { name: 'Forge world',      desc: '+30% ordnance and alloys; Oranges +4 loyalty',       mul: { ord: 1.3, alloy: 1.3 }, loy: { orange: 4 } },
+  mine:    { name: 'Mining world',     desc: '+25% alloy and He-3; Reds +4 loyalty',               mul: { alloy: 1.25, he: 1.25 }, loy: { red: 4 } },
+  forge:   { name: 'Forge world',      desc: '+30% alloy; Oranges +4 loyalty',                      mul: { alloy: 1.3 }, loy: { orange: 4 } },
   granary: { name: 'Granary',          desc: '+35% food; Reds +2 loyalty',                         mul: { food: 1.35 }, loy: { red: 2 } },
   legion:  { name: 'Legion world',     desc: '+25% manpower, +20% garrison cap; Grays and Obsidians +4', mul: { man: 1.25 }, loy: { war: 4 } },
   seat:    { name: 'Seat of a House',  desc: '+50% influence; Golds +6 loyalty',                    mul: { inf: 1.5 }, loy: { gold: 6 } },
@@ -107,7 +108,7 @@ const dm = (w, k) => (DESIG[w.desig || 'none'].mul || {})[k] || 1;
 export const TAX = [
   { name: 'Light',    mul: .8,  loy: 6,   desc: 'Worlds pay 20% less; every estate +6 loyalty' },
   { name: 'Standard', mul: 1,   loy: 0,   desc: 'The customary levy' },
-  { name: 'Heavy',    mul: 1.2, loy: -8,  desc: 'Worlds pay 20% more He-3, ore and ordnance; every estate −8 loyalty, labour and commerce −12' },
+  { name: 'Heavy',    mul: 1.2, loy: -8,  desc: 'Worlds pay 20% more He-3 and alloy; every estate −8 loyalty, labour and commerce −12' },
   { name: 'Crushing', mul: 1.4, loy: -16, desc: 'Worlds pay 40% more; every estate −16, labour and commerce −24. Expect strikes' },
 ];
 const ADMIN0 = { rep: 7, soc: 7, rim: 23, neu: 99 };   // the Rim's Moon Lords rule their own moons; raised with the smaller worlds so no one starts over-extended
@@ -144,8 +145,8 @@ export function setupWorld(w) {
 }
 export function setupEconomy() {
   C.tax = { rep: 1, soc: 1, rim: 1, neu: 1 };
-  for (const f of ['rep', 'soc', 'rim']) Object.assign(C.fac[f].res, { alloy: { rep: 400, soc: 900, rim: 500 }[f], rare: { rep: 60, soc: 120, rim: 80 }[f], inf: 60, sci: 0 });
-  Object.assign(C.fac.neu.res, { alloy: 0, rare: 0, inf: 0, sci: 0 });
+  for (const f of ['rep', 'soc', 'rim']) Object.assign(C.fac[f].res, { alloy: { rep: 1800, soc: 3100, rim: 2100 }[f] /* E1: the old ore, alloys and rare metals */, inf: 60, sci: 0 });
+  Object.assign(C.fac.neu.res, { alloy: 0, inf: 0, sci: 0 });
   // the great foundries of 753: Endymion, the Carthii yards on Venus, the Ganymede ring, the Martian docks
   for (const id of ['luna', 'venus', 'ganymede', 'mars']) { const w = C.worlds[id]; w.lv.foundry = 1; w.base++; }
   for (const w of Object.values(C.worlds)) { for (const k of ['foundry', 'court', 'lab']) w.lv[k] = w.lv[k] || 0; setupWorld(w); }
@@ -205,8 +206,6 @@ export const strike = (w, e) => w.cl && w.cl[e] < 25;
 const ef = (w, e) => w.cl ? (.6 + w.cl[e] / 250) * (strike(w, e) ? .5 : 1) : (.6 + w.loyalty / 250);
 
 // ---------------------------------------------------------------- yields
-// the Foundries share what ore the realm has in its depots: short of ore, every one of them runs slower
-export function foundryShare(f) { if (f === 'neu') return 1; const need = Object.values(C.worlds).reduce((a, w) => a + (w.owner === f ? 40 * (w.lv.foundry || 0) * workOf(w.id) * (w.siege ? .25 : 1) : 0), 0); return need > 0 ? clamp(Math.max(0, C.fac[f].res.ore) / need, 0, 1) : 1; }
 // keep a world's loyalty equal to its estates after an outside change to them
 // a jolt to the whole world after its weekly tick: it falls on every estate at once
 export function jolt(w, d) { if (!w) return; if (!w.cl) { w.loyalty = clamp(w.loyalty + d, 0, 100); return; } for (const e of EK) w.cl[e] = clamp(w.cl[e] + d, 0, 100); syncLoy(w); }
@@ -215,17 +214,16 @@ export function yieldOf(w, WK) {
   const W = WD(w.id), b = bodyOf(w.id), gas = b.gas || (b.parent != null && BODIES[b.parent].gas), f = w.owner;
   const sieged = (w.siege ? .25 : 1) * (w.war ? w.war.share ?? 1 : 1), /* a world at war on its surface yields only from the provinces its owner still holds (M3-C) */ tax = f !== 'neu' ? TAX[C.tax[f]].mul : 1, m = mixOf(w.id), pop = popOf(w.id);
   const R = ef(w, 'red'), O = ef(w, 'orange'), X = ef(w, 'war');
-  const y = { he: 0, ore: 0, ord: 0, man: 0, food: 0, alloy: 0, rare: 0, inf: 0, sci: 0 };
+  const y = { he: 0, man: 0, food: 0, alloy: 0, inf: 0, sci: 0 };
   const work = workOf(w.id);
   y.he = (W.prod.he * WK + 35 * w.lv.skimmer * skimMul(w.id)) * R * sieged * tax * dm(w, 'he') * (rb(w, 'he') || 1);
-  y.ore = (W.prod.ore * WK + 45 * w.lv.mine * work) * R * sieged * tax * dm(w, 'ore');
-  y.ord = (W.prod.ord * WK + 90 * w.lv.arsenal * work) * O * sieged * tax * dm(w, 'ord') * (rb(w, 'ord') || 1);
+  // E1: alloy is what the world digs (its old ore, and Deep Mines) and what its Foundries turn out, with its rare metals
+  // (RARE) at five alloy each; ordnance is gone
+  y.alloy = ((W.prod.ore * WK + 45 * w.lv.mine * work) * R + 40 * (w.lv.foundry || 0) * work * O * TE.mod(f === 'neu' ? 'rep' : f, 'foundryK')
+    + 5 * (RARE[w.id] || 0) * (1 + .35 * w.lv.mine) * R) * sieged * tax * dm(w, 'alloy') * (rb(w, 'alloy') || 1);
   y.man = (W.prod.man * WK * .45 + 600 * w.lv.barracks * levyOf(w.id)) * X * sieged * dm(w, 'man') * (rb(w, 'man') || 1);
   y.food = W.prod.food * WK * (W.prod.food > 0 ? (strike(w, 'red') ? .5 : 1) * dm(w, 'food') * (rb(w, 'food') || 1) : 1) + 70 * w.lv.farms * R * 2 * dm(w, 'food');
   if (w.owner !== w.home && w.home !== 'neu') y.man *= .5; // conquered peoples fill fewer ranks
-  // foundries: forty ore become thirty alloy, level by level, while the realm has ore to feed them
-  if (w.lv.foundry) { const k = foundryShare(f) * work; y.ore -= 40 * w.lv.foundry * sieged * k; y.alloy = 30 * w.lv.foundry * O * sieged * dm(w, 'alloy') * k; }
-  y.rare = (RARE[w.id] || 0) * (1 + .35 * w.lv.mine) * R * sieged * dm(w, 'rare') * (rb(w, 'rare') || 1);
   y.inf = (m.gold * pop / 25 + 3 * w.lv.court + (CAPITAL[f] === w.id ? 5 : 0)) * ef(w, 'gold') * sieged * dm(w, 'inf');
   y.sci = (m.green * pop / 10 + 3 * w.lv.lab + (CAPITAL[f] === w.id ? 3 : 0)) * ef(w, 'green') * sieged * dm(w, 'sci');
   if (f !== 'neu') { const k = sprawlMul(f); for (const r in y) if (y[r] > 0) y[r] *= k * TE.yMul(f, r); }
@@ -285,11 +283,13 @@ export function tickWorld(w) {
   w._str = Object.fromEntries(EK.map(e => [e, w.cl[e] < 25]));
 }
 // storage: depots hold only so much; past it, a share of the excess spoils, leaks or is skimmed every week
-export const STORE = { he: 15000, ore: 10000, ord: 12000, alloy: 6000, rare: 1500, inf: 1000, sci: 1e9, man: 250000, food: 3000 };
+export const STORE = { he: 15000, alloy: 15000, inf: 1000, sci: 1e9, man: 250000, food: 3000 };
 // G5: what lies above the store goes 15% a week (it was 6%): a hoard now levels off near STORE + 7 weeks' income
 // instead of climbing all war (the Rim held 58k He-3 at week 60 on 16 Nov)
 export const SPOIL = .15;
-export function spoil(f) { const r = C.fac[f].res; let lost = 0; for (const k in STORE) if (r[k] > STORE[k]) { const x = (r[k] - STORE[k]) * SPOIL; r[k] -= x; if (['he', 'ore', 'ord', 'alloy'].includes(k)) lost += x; }
+// E1: He-3 no longer builds anything, so a power at peace with a full treasury piles it up; above the store it goes 30% a week
+export const SPOIL_K = { he: .3 };
+export function spoil(f) { const r = C.fac[f].res; let lost = 0; for (const k in STORE) if (r[k] > STORE[k]) { const x = (r[k] - STORE[k]) * (SPOIL_K[k] || SPOIL); r[k] -= x; if (k === 'he' || k === 'alloy') lost += x; }
   C.graft = C.graft || {}; C.graft[f] = lost; if (lost > 0) r.inf = Math.max(0, r.inf - lost / 500); } // hoards rot, and the skimming makes enemies at court
 
 // ---------------------------------------------------------------- the treasury: where surplus goes, and what it buys at home
@@ -302,19 +302,19 @@ export function patronage(f) {
   const G = C.pol && C.pol[f] ? C.pol[f].groups : []; for (const g of G) { if (['mod', 'saud', 'codovan', 'moderates'].includes(g.id)) g.sat = Math.min(100, g.sat + 1.5); if (g.id === 'vox') g.sat = Math.max(0, g.sat - .7); }
   return null;
 }
-export const WORKS = { he: 800, alloy: 150, weeks: 12 };
+export const WORKS = { he: 800, alloy: 300, weeks: 12 }; // E1: the old 150 alloys at 2:1
 export function publicWorks(f, w) {
   const r = C.fac[f].res; if (w.owner !== f) return 'not your world'; if (w.works > C.turn) return 'works already under way here'; if (w.siege) return 'not while besieged';
-  if (r.he < WORKS.he || (r.alloy || 0) < WORKS.alloy) return `needs ${WORKS.he} He-3 and ${WORKS.alloy} alloys`;
+  if (r.he < WORKS.he || (r.alloy || 0) < WORKS.alloy) return `needs ${WORKS.he} He-3 and ${WORKS.alloy} alloy`;
   r.he -= WORKS.he; r.alloy -= WORKS.alloy; w.works = C.turn + WORKS.weeks; return null;
 }
-export const CHARTER = { alloy: 400, rare: 40, inf: 10, upkeep: 20, cap: 6 };
+export const CHARTER = { alloy: 1000, inf: 10, upkeep: 20, cap: 6 };
 export const chartersOf = f => (C.charters && C.charters[f]) || 0;
-export const charterCost = f => { const k = 1 + .5 * chartersOf(f); return { alloy: Math.round(CHARTER.alloy * k), rare: Math.round(CHARTER.rare * k), inf: Math.round(CHARTER.inf * k) }; };
+export const charterCost = f => { const k = 1 + .5 * chartersOf(f); return { alloy: Math.round(CHARTER.alloy * k), inf: Math.round(CHARTER.inf * k) }; };
 export function charter(f) {
   if (chartersOf(f) >= 6) return 'the yards can take no more charters'; const r = C.fac[f].res, c = charterCost(f);
-  if ((r.alloy || 0) < c.alloy || (r.rare || 0) < c.rare || r.inf < c.inf) return `needs ${c.alloy} alloys, ${c.rare} rare metals and ${c.inf} influence`;
-  r.alloy -= c.alloy; r.rare -= c.rare; r.inf -= c.inf; C.charters = C.charters || {}; C.charters[f] = chartersOf(f) + 1; return null;
+  if ((r.alloy || 0) < c.alloy || r.inf < c.inf) return `needs ${c.alloy} alloy and ${c.inf} influence`;
+  r.alloy -= c.alloy; r.inf -= c.inf; C.charters = C.charters || {}; C.charters[f] = chartersOf(f) + 1; return null;
 }
 export function treasuryTick() { for (const f in (C.patron || {})) C.patron[f] = Math.max(1, C.patron[f] * .95); } // patronage grows cheaper again as the favours are forgotten
 export const LEVY = { he: 300, man: 3000, garrison: 1500, cd: 6 };
@@ -339,13 +339,13 @@ export function aiEconomy(f) {
   for (const w of ws) if ((!w.desig || w.desig === 'none') && r.inf >= DESIG_COST + 10) {
     const W = WD(w.id), p = W.prod; let k = 'none';
     if (r.man < 15000 && p.man > 80 && !w.lv.yard) k = 'legion'; /* short of men: the populous worlds raise legions */
-    else if (w.lv.yard >= 2 || w.lv.foundry) k = 'forge'; else if (p.food > 15) k = 'granary'; else if (p.he + p.ore > 18 || RARE[w.id]) k = 'mine'; else if (p.man > 150) k = 'legion'; else if (mixOf(w.id).mid > .2) k = 'port';
+    else if (w.lv.yard >= 2 || w.lv.foundry) k = 'forge'; else if (p.food > 15) k = 'granary'; else if (p.he + p.ore > 18 || RARE[w.id]) k = 'mine'; /* p: the world's raw yields in solar.js (`ore` is its alloy) */ else if (p.man > 150) k = 'legion'; else if (mixOf(w.id).mid > .2) k = 'port';
     if (k !== 'none') setDesig(f, w, k);
   }
   // surplus goes to work: patronage for influence, public works for unrest, charters for a capped navy
   if (r.he > STORE.he * .8 && r.inf < 300 && patronCost(f) < r.he * .05) patronage(f);
   if (r.he > 4000 && (r.alloy || 0) > 600) { const low = ws.filter(w => !(w.works > C.turn) && !w.siege).sort((a, b) => a.loyalty - b.loyalty)[0]; if (low && low.loyalty < 55) publicWorks(f, low); }
-  if ((r.alloy || 0) > 1500 && (r.rare || 0) > 120 && r.inf > 60 && navalUsed(f) >= navalCap(f) - 2) charter(f);
+  if ((r.alloy || 0) > 3000 && r.inf > 60 && navalUsed(f) >= navalCap(f) - 2) charter(f);
   for (const w of ws) if (w.siege && hostile(f, w.siege.by) && r.he > 2000 && r.man > 20000) levy(f, w);
   for (const w of Object.values(C.worlds)) if (w.siege && w.siege.by === f && w.siege.hold > 0 && r.he > 6000) siegeWorks(f, w);
   // governors where the realm is over-extended or a region is restless

@@ -19,11 +19,44 @@ const C = () => K.C;
 // ================================================================ RULES (Grand Campaign)
 
 // a parley needs ships on both sides: platforms and garrisons do not talk
-export function canParley(cf, me) {
-  if (cf.quest || cf.assault) return false;
-  if (cf.att !== me && cf.def !== me) return false;
-  const foe = cf.att === me ? cf.def : cf.att;
-  return K.cfFleets(cf, me).some(f => f.ships.length) && K.cfFleets(cf, foe).some(f => f.ships.length);
+export function canParley(cf, me) { return parleyMode(cf, me) !== 'none'; }
+// G11 (decision 30): parleys only where they make sense. The mode of a battle's parley for `me`:
+//   'none'   no parley: quest battles, assaults, platforms alone, battles we only join as an ally (as before); and
+//            (1) an ambush, (2) a surprise attack in the week a war began, (3) raiders, (4) the same enemy at the same
+//            place within 3 weeks of the last parley, unless a side has a new commander or our chance moved 20 points;
+//   'demand' surrender may be demanded, by either side, and nothing else: (5) the enemy has no commander, (6) rebels,
+//            (7) a beaten fleet caught again while it falls back;
+//   'full'   as before, except (8) no challenge when the battle is all but certain (97% or better either way).
+// The result is kept on the battle (cf._pm), so it doesn't change during its parley.
+export const REPEAT_WEEKS = 3, REPEAT_MOVE = .2, CERTAIN = .97;
+const pkey = (cf, me, foe) => `${me}|${foe}|${cf.world || 'space'}`;
+export function parleyMode(cf, me) {
+  if (cf._pm && cf._pm.me === me) return cf._pm.mode;
+  const set = (mode, why, q) => { cf._pm = { me, mode, why, q }; return mode; };
+  if (cf.quest || cf.assault) return set('none', 'quest');
+  if (cf.att !== me && cf.def !== me) return set('none', 'ally');
+  const foe = cf.att === me ? cf.def : cf.att, mine = K.cfFleets(cf, me), theirs = K.cfFleets(cf, foe);
+  if (!mine.some(f => f.ships.length) || !theirs.some(f => f.ships.length)) return set('none', 'platforms');
+  if (cf.space && cf.space.kind === 'ambush') return set('none', 'ambush');
+  const wt = C().warT && C().warT[[me, foe].sort().join('|')]; if (wt != null && C().turn - wt <= 1) return set('none', 'surprise');
+  if (mine.concat(theirs).some(f => f.raid)) return set('none', 'raid');
+  const fc = K.forecastBattle(cf, 60), q = cf.att === me ? fc.attWin : 1 - fc.attWin, last = C().parleyLog && C().parleyLog[pkey(cf, me, foe)];
+  const leads = [leadOf(cf, me), leadOf(cf, foe)].map(c => c ? c.id ?? c.name : null).join('|');
+  if (last && C().turn - last.t <= REPEAT_WEEKS && last.leads === leads && Math.abs(q - last.q) < REPEAT_MOVE) return set('none', 'repeat', q);
+  if (foe === 'neu') return set('demand', 'rebels', q);
+  if (!leadOf(cf, foe)) return set('demand', 'nocmdr', q);
+  if (mine.concat(theirs).some(f => f.transit && f.transit.retreat)) return set('demand', 'beaten', q);
+  return set('full', q >= CERTAIN || q <= 1 - CERTAIN ? 'certain' : 'open', q);
+}
+// what each side may do in this battle's parley (for parleyUI and the enemy's hail)
+export function parleyAllow(cf, me) {
+  const m = parleyMode(cf, me), why = cf._pm && cf._pm.why;
+  return { demand: m !== 'none', terms: m === 'full', challenge: m === 'full' && why !== 'certain', mode: m, why };
+}
+// a parley held: remembered for the repeat rule (4)
+function noteParley(cf, me, foe, q) {
+  if (cf._pmRec) return; cf._pmRec = true; C().parleyLog = C().parleyLog || {};
+  C().parleyLog[pkey(cf, me, foe)] = { t: C().turn, q, leads: [leadOf(cf, me), leadOf(cf, foe)].map(c => c ? c.id ?? c.name : null).join('|') };
 }
 const nameOf = (o) => o === 'neu' ? 'the rebels' : K.BLOC_NAME[o];
 // who leads a side: the senior commander of that power's own fleets in the battle
@@ -69,8 +102,10 @@ export function context(cf, me) {
   const ctx = { cf, me, foe, att, q, fc, myLead: leadOf(cf, me), foeLead: leadOf(cf, foe), myChamp: champOf(cf, me), foeChamp: champOf(cf, foe), tried: {} };
   ctx.duelP = duelOdds(ctx.myChamp, ctx.foeChamp);
   ctx.foeDoc = docOfCmdr(ctx.foeLead);
+  ctx.allow = parleyAllow(cf, me); // G11
   ctx.hail = aiHail(ctx);
-  ctx.pSurrender = surrenderChance(ctx); ctx.pTerms = termsChance(ctx); ctx.pChallenge = challengeAccept(ctx);
+  ctx.pSurrender = surrenderChance(ctx); ctx.pTerms = ctx.allow.terms ? termsChance(ctx) : 0; ctx.pChallenge = ctx.allow.challenge ? challengeAccept(ctx) : 0;
+  if (ctx.allow.mode !== 'none') noteParley(cf, me, foe, q);
   return ctx;
 }
 const pidx = (cf, o) => (K.sideOf(cf, cf.att) || [cf.att]).includes(o) ? 0 : 1; // 0: the attacking side, 1: the defending side
@@ -221,14 +256,16 @@ export function challengeAccept(ctx) {
 // what the enemy says first. A demand when the battle is theirs and their commander is the kind to make it; a
 // request for terms when it is lost and they would keep their ships; a challenge from a famous blade; else defiance
 export function aiHail(ctx) {
-  const foeQ = 1 - ctx.q, d = ctx.foeDoc, ch = ctx.foeChamp;
+  const foeQ = 1 - ctx.q, d = ctx.foeDoc, ch = ctx.foeChamp, A = ctx.allow || { demand: true, terms: true, challenge: true };
+  if (!A.demand) return null; // G11: no parley in this battle
   if (foeQ > .9 && d !== 'patient') return 'demand';
+  if (!A.terms) return 'defy'; // G11: a demand, or nothing
   if (foeQ < .2 && (d === 'patient' || d === 'steady' || d === 'cunning') && ctx.foe !== 'neu') return 'terms';
   // a challenge we refuse now costs the challenger too (G1), so they make one only with the better blade: 55% to win
   // the duel, or 45% for the bold
   const pw = 1 - (ctx.duelP ?? .5);
-  if (ch && ch.rating >= 74 && pw >= .55 && foeQ > .2 && foeQ < .85 && ctx.foe !== 'neu') return 'challenge';
-  if (ch && ch.rating >= 66 && pw >= .45 && (d === 'reckless' || d === 'onslaught') && ctx.foe !== 'neu') return 'challenge';
+  if (A.challenge && ch && ch.rating >= 74 && pw >= .55 && foeQ > .2 && foeQ < .85 && ctx.foe !== 'neu') return 'challenge';
+  if (A.challenge && ch && ch.rating >= 66 && pw >= .45 && (d === 'reckless' || d === 'onslaught') && ctx.foe !== 'neu') return 'challenge';
   return 'defy';
 }
 // the words: short, in each power's voice. {n} is the enemy commander, {w} the world

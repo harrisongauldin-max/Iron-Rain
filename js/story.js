@@ -74,7 +74,7 @@ export const EVENTS = {
     text: () => 'A planet-wide dust storm shuts the Martian mines and grounds the shuttles for weeks.',
     choices: [
       { label: 'Keep the mines running', tip: 'Reds on Mars −12 · nothing lost', fx: (f, t) => shock(C.worlds[t], 'red', -12) },
-      { cost: { ore: 300, he: 150 }, label: 'Close the mines until it passes', tip: '−300 ore · −150 He-3', fx: f => { C.fac[f].res.ore -= 300; C.fac[f].res.he -= 150; } } ] },
+      { cost: { alloy: 300, he: 150 }, label: 'Close the mines until it passes', tip: '−300 alloy · −150 He-3', fx: f => { C.fac[f].res.alloy -= 300; C.fac[f].res.he -= 150; } } ] },
   council: { title: 'The Moon Lords Gather', kind: 'alliance', when: f => f === 'rim' && C.turn > 8 && !hostile('rim', 'rep') ? true : null, cd: 24,
     text: () => 'The Moon Lords gather at Sungrave. Helios au Lux speaks of the Republic’s fleets; the Lord of Triton speaks of peace.',
     choices: [
@@ -177,7 +177,7 @@ function newMission(f) {
   const noF = mine(f).filter(w => !w.lv.foundry && (w.lv.mine || w.lv.yard) && !w.siege); if (noF.length) { const w = noF[0]; out.push({ g: 'foundry', k: 'foundry', w: w.id, text: `Build a Foundry at ${nm(w.id)} within 10 weeks`, reward: { alloy: 300 }, left: 10 }); }
   const rs = mine(f).filter(w => w.unrest); if (rs.length) { const w = rs[0]; out.push({ g: 'calm', k: 'calm', w: w.id, text: `Calm ${nm(w.id)}: no estate under 30% within 10 weeks`, reward: { inf: 40 }, left: 10 }); }
   const sum = (o) => C.fleets.filter(x => x.owner === o).reduce((a, x) => a + fleetStr(x), 0), goal = Math.max(1000, Math.round(sum(f) * 1.3 / 500) * 500);
-  if (rnd() < .4 || out.length < 2) out.push({ g: 'fleet', k: 'fleet', goal, text: `Grow the fleet to ${goal.toLocaleString()} strength within 14 weeks`, reward: { ord: 800, he: 400 }, left: 14 });
+  if (rnd() < .4 || out.length < 2) out.push({ g: 'fleet', k: 'fleet', goal, text: `Grow the fleet to ${goal.toLocaleString()} strength within 14 weeks`, reward: { alloy: 270, he: 400 }, left: 14 });
   // keeping missions: kept for the whole term, broken the moment the condition fails
   if (foes.length) { const sc0 = mine(f).reduce((a, w) => a + 0, 0), bomb0 = (C.bombards && C.bombards[f]) || 0; out.push({ g: 'spare', k: 'spare', bomb0, hold: true, text: 'Spare the cities: no bombardment for 8 weeks', reward: { inf: 35 }, left: 8 }); }
   { const ws = mine(f).filter(w => w.lv.yard >= 2); if (ws.length) { const w = pickOne(ws); out.push({ g: 'hold', k: 'hold', w: w.id, hold: true, text: `Keep a fleet at ${nm(w.id)} for 6 weeks`, reward: { he: 600, inf: 15 }, left: 6 }); } }
@@ -277,7 +277,7 @@ function crisisTick() {
   // the Ascomanni: waves scaled to the strongest power, a base to take, a warlord to kill
   if (X.ascomanni && X.ascomanni !== true) {
     const A = X.ascomanni, v = A.warlord && RU.cById(A.warlord), vDown = !v || v.state === 'dead' || v.state === 'captured', baseLost = C.worlds[A.base].owner !== 'neu';
-    if (baseLost && !A.baseLost) { A.baseLost = true; const by = C.worlds[A.base].owner; if (C.fac[by]) { Object.assign(C.fac[by].res, { he: C.fac[by].res.he + 3000, rare: (C.fac[by].res.rare || 0) + 200 }); } C.worlds[A.base].asco = false; note(`${A.base === 'eris' ? 'Eris' : 'Pluto'} is taken: the Ascomanni seat falls to ${BLOC_NAME[by]}, with its hoard (+3,000 He-3, +200 rare metals).`, by === C.player ? 'good' : 'gold', A.base, { title: 'The Ascomanni base falls', kind: 'rain' }); chron('crisis', `${BLOC_NAME[by]} takes the Ascomanni base on Pluto.`, 'pluto', by); }
+    if (baseLost && !A.baseLost) { A.baseLost = true; const by = C.worlds[A.base].owner; if (C.fac[by]) { Object.assign(C.fac[by].res, { he: C.fac[by].res.he + 3000, alloy: (C.fac[by].res.alloy || 0) + 1000 }); } C.worlds[A.base].asco = false; note(`${A.base === 'eris' ? 'Eris' : 'Pluto'} is taken: the Ascomanni seat falls to ${BLOC_NAME[by]}, with its hoard (+3,000 He-3, +1,000 alloy).`, by === C.player ? 'good' : 'gold', A.base, { title: 'The Ascomanni base falls', kind: 'rain' }); chron('crisis', `${BLOC_NAME[by]} takes the Ascomanni base on Pluto.`, 'pluto', by); }
     if (vDown && !A.vDown) { A.vDown = true; note(`Volsung Fá is ${v && v.state === 'captured' ? 'in chains' : 'dead'}. Without the warlord, the Ascomanni war bands break apart.`, 'gold', A.base || 'pluto', { title: 'The warlord falls', kind: 'death' }); for (const f of C.fleets) if (f.raider && !f.host) f.ships = f.ships.slice(0, Math.ceil(f.ships.length / 3)); }
     if (!A.vDown && !A.baseLost && A.waves < 6 && (C.turn - A.t) % 8 === 4) { A.waves++; const at = pickOne(['ceres', 'jupiter', 'saturn', 'mars', 'uranus']); band(at, A.target / 3, `Ascomanni Raiders ${['I', 'II', 'III', 'IV', 'V', 'VI'][A.waves - 1]}`); note(`An Ascomanni war band falls on ${nm(at)}.`, 'bad', at); }
     if ((A.vDown && A.baseLost) || C.turn - A.t > 60 || (A.vDown && C.turn - A.t > 30)) { X.ascomanni = true; for (const f of C.fleets) if (f.raider) f.ships = []; C.fleets = C.fleets.filter(f => f.ships.length); note('The Ascomanni have gone back into the dark.', 'gold'); chron('crisis', 'The Ascomanni go back into the dark.', null, null); }
@@ -445,7 +445,7 @@ Object.assign(EVENTS, {
     when: f => { const L = fallenWorlds(f).filter(w => w.loyalty < 55 || w.scorched); return L.length ? L[Math.floor(rnd() * L.length)].id : null; },
     text: (f, t) => `${nm(t)} is a ruin: the docks gutted, the aquifers poisoned, the people living in the shells of the old towers. It produces nothing and hates whoever holds it.`,
     choices: [
-      { cost: { he: 1000, ore: 300 }, label: 'Rebuild it', tip: 'A fifth of our He-3 (at least 1,000) and 300 ore · every estate on the world +14', fx: (f, t) => { pay(f, 'he', share(f, 'he', .2, 1000)); pay(f, 'ore', 300); const w = C.worlds[t]; EC.jolt(w, 14); if (w.scorched) w.scorched = Math.max(0, w.scorched - 2); } },
+      { cost: { he: 1000, alloy: 300 }, label: 'Rebuild it', tip: 'A fifth of our He-3 (at least 1,000) and 300 alloy · every estate on the world +14', fx: (f, t) => { pay(f, 'he', share(f, 'he', .2, 1000)); pay(f, 'alloy', 300); const w = C.worlds[t]; EC.jolt(w, 14); if (w.scorched) w.scorched = Math.max(0, w.scorched - 2); } },
       { label: 'Leave it as it is', tip: 'Every estate on the world −5', fx: (f, t) => EC.jolt(C.worlds[t], -5) } ] },
   exiles: { title: 'Exiles', kind: 'fall', late: true, once: true, ai: 0,
     when: f => fallenPowers().find(o => o !== f) || null,

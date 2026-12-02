@@ -5,8 +5,8 @@
 Plays campaigns on the model with every power handed to the AI. At week 20 (FALL) every world of the Society passes
 to the Republic and its fleets are struck, so it falls. Passes (exit 0) when, in every run:
 - every power still standing gets a card at least every 3 weeks after the fall (story.js lateTick, C.cardLog);
-- He-3 and influence stop climbing: at the end each is under its store (economy.js STORE) or no more than 15% above
-  what it was ten weeks before;
+- He-3 and influence stop climbing: at the end each (its mean over the last five weeks) is under its store
+  (economy.js STORE) or no more than 15% above its mean ten weeks before;
 - the page throws nothing.
 """
 import asyncio, json, os, sys
@@ -48,8 +48,11 @@ async def main():
             print(f"  {f}: cards after the fall {len(ts)} weeks, longest gap {max(gaps) if gaps else None}; kinds {sorted(set(late))}")
             print(f"     He-3/inf/man at wk 20,40,50,60:", [pick(w)[1:] for w in (20,40,50,60)])
             if not gaps or max(gaps) > 3: bad.append(f'{f}: a gap of {max(gaps) if gaps else None} weeks without a card')
-            end, ten = pick(r['wk']), pick(r['wk'] - 10)
+            # E1: a hoard above the store loses a share each week, so it settles near the store plus a few weeks' income and
+            # then wobbles with the war; compare five-week means, not single weeks, so a wobble isn't read as a climb
+            mean = lambda w0, j: round(sum(pick(w)[j] for w in range(w0 - 4, w0 + 1)) / 5)
             for j, k in ((1, 'he'), (2, 'inf')):
-                if end[j] > STORE[k] and end[j] > ten[j] * 1.15: bad.append(f'{f}: {k} still climbing ({ten[j]} -> {end[j]})')
+                end, ten = mean(r['wk'], j), mean(r['wk'] - 10, j)
+                if end > STORE[k] and end > ten * 1.15: bad.append(f'{f}: {k} still climbing (5-week mean {ten} -> {end})')
     print('PASS' if not bad else 'FAIL ' + '; '.join(bad)); sys.exit(1 if bad else 0)
 if __name__ == '__main__': asyncio.run(main())

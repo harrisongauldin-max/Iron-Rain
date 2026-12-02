@@ -18,7 +18,7 @@ export const TECHS = {
   tenders:   { tr: 'hulls', tier: 2, name: 'Tender Logistics', desc: 'Attrition out of supply halved', eff: { attrition: .5 } },
   keels:     { tr: 'hulls', tier: 2, name: 'Heavy Keels', desc: 'Destroyers and larger +15% structure', eff: { capHull: 1.15 } },
   torchdr:   { tr: 'hulls', tier: 2, name: 'Torch Drive Tuning', desc: 'Journeys of four weeks or more are a week shorter', eff: { trip: 1 } },
-  arcology:  { tr: 'hulls', tier: 3, name: 'Foundry Arcologies', desc: '+25% alloys from every Foundry', eff: { alloy: 1.25 } },
+  arcology:  { tr: 'hulls', tier: 3, name: 'Foundry Arcologies', desc: '+25% alloy from every Foundry', eff: { foundryK: 1.25 } },
   bays:      { tr: 'hulls', tier: 3, name: 'Starshell Bays', desc: 'Hangars hold 25% more; unlocks the Carrier refit', eff: { hangar: 1.25 } },
   slips:     { tr: 'hulls', tier: 3, name: 'Extra Slipways', desc: 'Two more hulls in each yard queue; naval capacity +15%', eff: { yardQ: 2, naval: 1.15 } },
   leviathan: { tr: 'hulls', tier: 4, name: 'Leviathan Keels', desc: 'Dreadnoughts and moonBreakers cost 20% less', eff: { dreadCost: .8 } },
@@ -27,7 +27,7 @@ export const TECHS = {
   // ---------------------------------------------------------------- Weapons & Shields
   magazines: { tr: 'arms', tier: 1, name: 'Railgun Magazines', desc: 'Guns +4% in battle', eff: { gun: 1.04 } },
   harmonics: { tr: 'arms', tier: 1, name: 'Pulse Shield Harmonics', desc: 'Shields +10%', eff: { shield: 1.1 } },
-  presses:   { tr: 'arms', tier: 1, name: 'Ordnance Presses', desc: '+20% ordnance', eff: { ord: 1.2 } },
+  presses:   { tr: 'arms', tier: 1, name: 'Ordnance Presses', desc: 'Rearming costs 25% less He-3 and supply', eff: { rearm: .75 } },
   lances:    { tr: 'arms', tier: 2, name: 'Lance Focusing', desc: 'Guns +4% in battle', eff: { gun: 1.04 } },
   layered:   { tr: 'arms', tier: 2, name: 'Layered Pulse Shields', desc: 'Shields +10%', eff: { shield: 1.1 } },
   platforms: { tr: 'arms', tier: 2, name: 'Orbital Gun Platforms', desc: 'World defences +25%', eff: { defense: 1.25 } },
@@ -151,7 +151,7 @@ const PRESETS = {
 function presetClasses(f) { return (PRESETS[f] || []).map(([hull, name, s], i) => ({ id: f + ':p' + i, name, hull, s: { ...SLOT_STD, ...s }, preset: true })); }
 export function saveClass(f, c) { const L = classesOf(f); if (!c.id) { c.id = f + ':' + Date.now().toString(36) + Math.floor(Math.random() * 99); L.push(c); } else { const i = L.findIndex(x => x.id === c.id); if (i >= 0) L[i] = c; else L.push(c); } return c; }
 export function deleteClass(f, id) { C.classes[f] = classesOf(f).filter(c => c.id !== id); for (const fl of C.fleets) if (fl.owner === f) for (const s of fl.ships) if (s.cls === id) s.cls = undefined; }
-export const fitCost = d => ({ alloy: Math.round((d.value || 100) * .08), he: Math.round((d.value || 100) * .12) });
+export const fitCost = d => ({ alloy: Math.round((d.value || 100) * .2), he: 0 }); // E1: a refit is building work: alloy only
 export const fitOK = (f, d, k) => !d.static && !d.fighter && !d.shell && (d.value || 0) >= 150 && (!FITS[k].req || FITS[k].req(f, d));
 
 // ---------------------------------------------------------------- state and modifiers

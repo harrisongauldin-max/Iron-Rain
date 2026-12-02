@@ -2,7 +2,7 @@
 // government; both are written out as JSON. Slots live in this browser's storage: an autosave written at the start
 // of every week, and three slots of the player's own. A campaign can also be written to a file and read back, which
 // is the safe copy: browser storage can be cleared.
-import { C, CAPITAL } from './camp.js';
+import { C, CAPITAL, afterLoad as campAfterLoad } from './camp.js';
 import { placePlanets } from './solar.js';
 import * as ST from './story.js';
 import * as RU from './rulers.js';
@@ -51,7 +51,7 @@ export function restore(d) {
   Object.assign(C, d.C); C.defs = {}; C.on = true;
   Object.assign(CAPITAL, d.cap || {});
   C.moving = true; placePlanets(C.turn); // the planets always move, saves from before that rule included
-  ST.afterLoad(); RU.afterLoad();
+  ST.afterLoad(); RU.afterLoad(); campAfterLoad(); // E1: an old save's ore, ordnance and rare metals become alloy
   return C;
 }
 
