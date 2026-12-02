@@ -55,7 +55,7 @@ export function reach(war, army) {
 // here the whole garrison is on the map, spread over the provinces.
 // the garrison's edge on its own world (it knows the ground, holds the strongpoints and is fed): tuned with tests/planet_war.mjs
 // so the stand-in attacker's plan takes Mercury in week 1 about two times in three; a test may change it
-export const TUNE = { def: 2.3 }; // 16 Nov (M2b) 2, 17 Nov (decision 10, with the highlands garrisoned) 2.3: with the fitted field, a garrison troop puts about twice the men of a Rain troop in the line (the city's militia, police and levies under arms)
+export const TUNE = { def: 3.45 }; // 16 Nov (M2b) 2, 17 Nov (decision 10, with the highlands garrisoned) 2.3: with the fitted field, a garrison troop puts about twice the men of a Rain troop in the line (the city's militia, police and levies under arms)
 // What the field shows, fitted from ground.js province battles (tests/planet_fit.mjs, 2026-11-16: 234 battles on
 // Mercury's provinces at 15,000 holders, both ways round; claude/planet-maps.md):
 //   HOLD: the holder's edge on its own ground with no walls, by settlement and terrain. Small towns and hill forts are
@@ -467,13 +467,28 @@ export function provMap(world, W, H, land) {
 // ---------------------------------------------------------------- the odds of a Rain, by playing it out
 // A war runs in well under a millisecond, so the campaign can show a Rain's chance by playing it out (both sides
 // with the stand-in commander, seeded so the same plan shows the same odds): { win, weeks, lost } for the attacker.
+// The forecast plays both sides with the stand-in, which is fast enough to play a few hundred wars; the garrison as
+// the AI plays it (aiPlanet, defending) holds out better than the stand-in does, so the forecast's garrison fights at
+// FORECAST.def × its quality. Fitted (PD, 1 Dec) so that the forecast of the legate's plan on Mercury in week 1 is what
+// the legate wins against aiPlanet defending (tests/planet_war.mjs checks it). A war in progress: forecastWar.
+export const FORECAST = { def: 1.09 };
 export function forecast(spec, plan, n = 200) {
   let won = 0, weeks = 0, lost = 0;
   for (let k = 1; k <= n; k++) { let s = k * 7919 + 13; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-    const war = newWar(spec); land(war, plan, rnd); weekEnd(war); // the week of the Rain ends as in the campaign (orbital fire, supply, recruits)
+    const war = newWar(spec); war.defQ *= FORECAST.def; land(war, plan, rnd); weekEnd(war); // the week of the Rain ends as in the campaign (orbital fire, supply, recruits)
     while (!war.over && war.week < 40) weekTick(war, { ai: { att: standIn, def: standIn }, rnd });
     if (war.over && war.over.won === 'att') won++; weeks += war.over ? war.over.week : 40; lost += war.land0 - menOf(war, 'att'); }
   return { win: won / n, weeks: weeks / n, lost: Math.round(lost / n) };
+}
+// the same for a war already on (with a landing still to come, if plan is given), seeded, so the same war shows the
+// same odds (camp.js warOdds can call it)
+export function forecastWar(war, plan, n = 100) {
+  const s0 = JSON.stringify(war); let won = 0, weeks = 0;
+  for (let k = 1; k <= n; k++) { let s = k * 7919 + 13; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }, x = JSON.parse(s0); x.defQ *= FORECAST.def;
+    if (plan) land(x, plan, rnd); for (const b of x.pending.slice()) resolve(x, b.prov, rnd);
+    while (!x.over && x.week < 40) weekTick(x, { ai: { att: standIn, def: standIn }, rnd });
+    if (x.over && x.over.won === 'att') won++; weeks += (x.over ? x.over.week : 40) - war.week; }
+  return { win: won / n, weeks: weeks / n };
 }
 
 // ================================================================ THE AI'S COMMANDER (AI chat; task M3-AI)
@@ -528,11 +543,9 @@ function aiPlans(war, side) {
   // the same plan drawn up twice is played out once
   const seen = new Set(); return plans.filter(p => { const k = JSON.stringify(p); if (seen.has(k)) return false; seen.add(k); return true; });
 }
-// Harrison, 17 Nov: aiPlanet attacks now, and defends only once the Ground chat has re-tuned TUNE.def and the forecast
-// against it. The forecast, the legate's plan and the AI's Rain decision play the war out with the stand-in on both
-// sides; against aiPlanet defending, the legate's plan on Mercury is about 25%, not the 76% the forecast shows. Until
-// then the computer's garrisons keep the stand-in. Set AI_PLANET.defend (or pass { defend: true }) to turn it on.
-export const AI_PLANET = { defend: false, n: 12, jitter: 1 }; // n: the play-outs of each plan
+// aiPlanet attacks (M3-AI, 17 Nov) and, since PD (1 Dec), defends too: TUNE.def and the forecast are fitted against it
+// (tests/planet_war.mjs). Pass { defend: false } for the stand-in garrison.
+export const AI_PLANET = { defend: true, n: 12, jitter: 1 }; // n: the play-outs of each plan
 // each play-out plays the stand-ins with their judgement shifted a little (the same shifts for every plan), so the AI
 // picks plans that work against commanders of many minds, not against the stand-in's own habits
 function jitter(k) { const keep = { ...STAND }; let s = (k * 2654435761) >>> 0; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
