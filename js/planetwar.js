@@ -370,7 +370,7 @@ function check(war) {
 // when it can be won (or nobody holds it), else wait for the next wave. Defender: the capital's garrison holds it; the
 // other posts gather where an enemy stack is too strong for one of them, and strike together where they can beat it.
 const distFrom = (war, from) => { const d = { [from]: 0 }, q = [from]; while (q.length) { const id = q.shift(); for (const n of neighbours(war.world, id)) if (d[n] == null) { d[n] = d[id] + 1; q.push(n); } } return d; };
-export const STAND = { strike: .7, sally: 1, breach: .6 }; // the garrison strikes where it has this chance of winning (PD: as aiPlanet defending would)
+export const STAND = { strike: .7, sally: 1, breach: .6, bold: .1, boldMin: .6, lift: .35, rally: .8 }; // the garrison strikes where it has this chance of winning (PD: as aiPlanet defending would)
 export function standIn(war, side) {
   const out = [], cap = M(war).capital, mine = war.armies.filter(a => a.side === side && a.men > 0 && !a.to);
   const foe = side === 'att' ? 'def' : 'att', foeAt = id => sideMen(war, foe, id);
@@ -379,18 +379,28 @@ export function standIn(war, side) {
     if (!goal) return out; const dg = distFrom(war, goal);
     // the stacks that would step into a province together (each one nearer the goal from it, none held in a fight)
     const joint = n => mine.reduce((t, b) => t + (!foeAt(b.prov) && dg[n] < dg[b.prov] && reach(war, b).includes(n) ? b.men : 0), 0);
+    // the longer nothing changes hands, the bolder the legions (the war bogs down after eight such weeks), and the more
+    // they gather on their biggest stack
+    const urge = Math.max(0, (war.still || 0) - 1), bold = Math.max(STAND.boldMin, 1 - STAND.bold * urge), big = mine.slice().sort((x, y) => y.men - x.men)[0], dB = big ? distFrom(war, big.prov) : {};
     for (const a of mine) {
       const here = power(war, 'att', a.prov, a.men), opts = reach(war, a);
+      // a siege gone wrong (the garrison has grown past what a storm can beat, walls broken or not) is lifted
+      if (foeAt(a.prov)) { const pr = war.provs[a.prov];
+        if (pr.own === 'def' && pr.walls) { const wk = WALL ** (pr.walls * (1 - Math.min(.8, (pr.breach || 0) + ((pr.siege || 0) < 2 ? .3 : 0)))) / wallsK(war, P(war, a.prov));
+          if (oddsOf(power(war, 'att', a.prov, sideMen(war, 'att', a.prov)), power(war, 'def', a.prov, foeAt(a.prov)) * wk) < STAND.lift) {
+            const back = opts.filter(n => !foeAt(n) && !bySea(war.world, a.prov, n)).sort((x, y) => (war.provs[y].own === 'att') - (war.provs[x].own === 'att') || dg[x] - dg[y])[0]; if (back) out.push([a.id, back]); } }
+        continue; }
       // a walled city is invested before it is stormed: judge it with its walls broken as a siege breaks them
       const beat = n => { const fd = foeAt(n), pr = war.provs[n]; if (!fd) return true;
         const wk = pr.walls && pr.own === 'def' ? WALL ** (pr.walls * (1 - Math.max(pr.breach || 0, STAND.breach))) / wallsK(war, P(war, n)) : 1;
         const us = dg[n] < dg[a.prov] && !foeAt(a.prov) ? Math.max(here, power(war, 'att', n, joint(n))) : here; // together with the stacks that step in beside it
-        return us > power(war, 'def', n, fd) * wk * (pr.walls ? .9 : 1.1); };
+        return us > power(war, 'def', n, fd) * wk * (pr.walls ? .9 : 1.1) * bold; };
       const step = opts.filter(n => dg[n] < dg[a.prov] && beat(n)).sort((x, y) => dg[x] - dg[y] || foeAt(x) - foeAt(y))[0];
       if (step) { out.push([a.id, step]); continue; }
       // blocked on the road: take an undefended province next door, keeping the stack together
       const free = opts.filter(n => war.provs[n].own === 'def' && !foeAt(n) && !bySea(war.world, a.prov, n)).sort((x, y) => P(war, y).pop - P(war, x).pop)[0];
-      if (free && here > 0 && !foeAt(a.prov)) out.push([a.id, free]);
+      if (free && here > 0 && !foeAt(a.prov)) { out.push([a.id, free]); continue; }
+      if (urge && a !== big && !foeAt(a.prov)) { const n = opts.filter(n => dB[n] < dB[a.prov] && !bySea(war.world, a.prov, n) && beat(n)).sort((x, y) => dB[x] - dB[y])[0]; if (n) out.push([a.id, n]); }
     }
   } else {
     const sent = new Set();
@@ -407,8 +417,12 @@ export function standIn(war, side) {
       const men = near.reduce((s, a) => s + part(a), 0) + sideMen(war, 'def', e); if (!men) continue;
       if (1 - oddsOf(pe, power(war, 'def', e, men)) >= STAND.strike) for (const a of near) { const m = part(a); if (m <= 0) continue; out.push(m < a.men ? [a.id, e, m] : [a.id, e]); sent.add(a); }
     }
+    // the capital threatened (the stacks at and next to it would beat its garrison): the posts around it march in
+    const dc = distFrom(war, cap), threat = id => neighbours(war.world, id).reduce((s, n) => Math.max(s, power(war, 'att', n, foeAt(n))), 0) + power(war, 'att', id, foeAt(id));
+    if (war.provs[cap].own === 'def' && threat(cap) > power(war, 'def', cap, sideMen(war, 'def', cap)) * STAND.rally)
+      for (const a of mine) { if (sent.has(a) || a.prov === cap || foeAt(a.prov) || !reach(war, a).includes(cap) || bySea(war.world, a.prov, cap)) continue;
+        out.push([a.id, cap]); sent.add(a); }
     // the rest: a post that can't hold against a stack next door falls back toward the capital and joins what is there
-    const dc = distFrom(war, cap);
     for (const a of mine) { if (sent.has(a) || a.prov === cap) continue;
       const enemyNext = neighbours(war.world, a.prov).reduce((s, n) => Math.max(s, power(war, 'att', n, foeAt(n))), 0);
       if (enemyNext > power(war, 'def', a.prov, a.men) * 1.1) { const back = reach(war, a).filter(n => war.provs[n].own === 'def' && !foeAt(n) && !bySea(war.world, a.prov, n)).sort((x, y) => dc[x] - dc[y])[0]; if (back && dc[back] < dc[a.prov]) out.push([a.id, back]); } }
@@ -475,7 +489,6 @@ export function forecast(spec, plan, n = 200) {
 //     close up: the outer posts fall back one step toward the capital · hold
 // So it defends the capital when the war is lost elsewhere, hits landings while they are weak, and counterattacks
 // when a stack has outrun its support, because those are what win in the playing out.
-const AI_N = 12;
 const sideOf = s => s === 'att' ? 'def' : 'att';
 function aiPlans(war, side) {
   const foe = sideOf(side), cap = M(war).capital, mine = war.armies.filter(a => a.side === side && a.men > 0 && !a.to), foeAt = id => sideMen(war, foe, id);
@@ -519,8 +532,13 @@ function aiPlans(war, side) {
 // against it. The forecast, the legate's plan and the AI's Rain decision play the war out with the stand-in on both
 // sides; against aiPlanet defending, the legate's plan on Mercury is about 25%, not the 76% the forecast shows. Until
 // then the computer's garrisons keep the stand-in. Set AI_PLANET.defend (or pass { defend: true }) to turn it on.
-export const AI_PLANET = { defend: false };
-export function aiPlanet(war, side, { defend = AI_PLANET.defend } = {}) {
+export const AI_PLANET = { defend: false, n: 12, jitter: 1 }; // n: the play-outs of each plan
+// each play-out plays the stand-ins with their judgement shifted a little (the same shifts for every plan), so the AI
+// picks plans that work against commanders of many minds, not against the stand-in's own habits
+function jitter(k) { const keep = { ...STAND }; let s = (k * 2654435761) >>> 0; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const J = AI_PLANET.jitter; STAND.strike = keep.strike + (r() - .5) * .3 * J; STAND.bold = Math.max(0, keep.bold + (r() - .5) * .2 * J); STAND.lift = keep.lift + (r() - .5) * .3 * J;
+  STAND.rally = keep.rally * (1 + (r() - .5) * .5 * J); STAND.breach = Math.min(.8, Math.max(.2, keep.breach + (r() - .5) * .4 * J)); STAND.sally = r() < .25 * J ? 0 : keep.sally; return keep; }
+export function aiPlanet(war, side, { defend = AI_PLANET.defend, n = AI_PLANET.n } = {}) {
   if (war.over) return [];
   if (side === 'def' && !defend) return standIn(war, side);
   const plans = aiPlans(war, side); if (plans.length === 1) return plans[0];
@@ -529,10 +547,12 @@ export function aiPlanet(war, side, { defend = AI_PLANET.defend } = {}) {
   const foe = sideOf(side), foeOrdered = war.armies.some(a => a.side === foe && a.to), s0 = JSON.stringify(war), seed = (war.week * 104729 + war.armies.length * 31 + 17) >>> 0;
   let best = plans[0], bs = -1;
   for (const plan of plans) { let sc = 0;
-    for (let k = 1; k <= AI_N; k++) { let s = (seed + k * 7919) >>> 0; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    for (let k = 1; k <= n; k++) { let s = (seed + k * 7919) >>> 0; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
       const x = JSON.parse(s0); x.week--; const ai = { [side]: () => plan, [foe]: foeOrdered ? () => [] : standIn };
+      const keep = AI_PLANET.jitter ? jitter(k) : null;
       weekMoves(x, { ai, orbit: x.orbit }); for (const b of x.pending.slice()) resolve(x, b.prov, r); weekEnd(x);
       while (!x.over && x.week < 40) weekTick(x, { ai: { att: standIn, def: standIn }, rnd: r, orbit: x.orbit });
+      if (keep) Object.assign(STAND, keep);
       const won = x.over ? x.over.won === side : side === 'def'; sc += (won ? 1 : 0) - (x.over ? x.over.week : 40) * .002; } // between plans as good, the shorter war (decision 5)
     if (sc > bs + 1e-9) { bs = sc; best = plan; } }
   return best;
