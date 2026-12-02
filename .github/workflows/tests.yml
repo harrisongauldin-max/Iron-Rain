@@ -64,6 +64,7 @@ jobs:
           - python3 tests/session_log.py
           - python3 tests/champion_houses.py
           - python3 tests/inbox.py
+          - python3 tests/milestone.py
           - python3 tests/battle_camera.py
           - node tests/planet_war.mjs
           - node tests/planet_fit.mjs
