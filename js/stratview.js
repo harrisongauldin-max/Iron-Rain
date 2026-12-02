@@ -610,7 +610,7 @@ function fleetPanel(fl) {
       ${!tr ? (CM.inSupply(fl) ? `<div class="supply ok" data-tip="${tipA('In supply: at or near a world you hold. Ships repair, re-crew and rearm at your own worlds.')}">● In supply</div>` : `<div class="supply bad" data-tip="${tipA('Out of supply: each week hulls lose 1.5%, crews 2% and ammunition 4%. A Supply Tender halves it; a Quartermaster prevents it.')}">● Out of supply</div>`) : ''}
     </div>`;
   const c = CM.cmdrOf(fl);
-  h += `<div class="icmd">${c ? cmdrCard(c, fl.owner) : `<div class="nocmd">No commander<span>Patrol: ${CM.PATROL} ships at most</span></div>`}</div>`;
+  h += `<div class="icmd">${c ? cmdrCard(c, fl.owner) : `<div class="nocmd">No commander<span>Patrol: ${CM.PATROL} ships at most</span></div>`}${c && mine ? discrLine(c) : ''}</div>`;
   const cbt = mine && !tr ? `<button class="btn ${c ? '' : 'go'}" data-a="cpick" ${c ? '' : 'style="grid-column:1/-1"'}>${c ? 'Replace commander' : 'Appoint a commander'}</button>${c ? '<button class="btn" data-a="crelieve">Relieve</button>' : ''}` : '';
   h += `<div class="icards">${fl.ships.map(s => shipCard(s, fl.owner, { prize: !!s.prize, click: mine && !tr && fl.ships.length > 1, sel: V.mark.has(s.id), hint: (s.prize ? 'A prize hull, taken from the enemy: scrap it at a world of ours for ore and alloys. ' : '') + (mine && !tr && fl.ships.length > 1 ? 'Click to mark for detaching · Shift-click marks the whole class' : '') })).join('')}</div>`;
   h += `<div class="iacts flacts">` + cbt;
@@ -788,6 +788,12 @@ function genFleetRow(fl) {
   if (!room && !n && !dep) return '';
   const tip = `<div class='th'>Field generators aboard: ${n} of ${room}</div><div class='tdim'>One for each troopship, or hangar of Storks or starShells. They go down with this fleet's Iron Rain and are set up where the legions land: each covers its army against orbital fire, for ${K.GEN_UPKEEP} He-3 a week.</div>`;
   return `<div class="genrow" style="grid-column:1/-1" data-tip="${tipA(tip)}"><span>◈ Generators</span><b>${n} / ${room} aboard</b>${ours && dep && n < room ? `<button class="btn sm" data-a="gload">Take aboard (${Math.min(dep, room - n)})</button>` : ''}${ours && n ? `<button class="btn sm" data-a="gunload">Put ashore</button>` : ''}</div>`;
+}
+// U9: the abilities this commander uses on his own in battle (camp.abAuto, set by a right-click on an ability's button)
+const DISCR = [['brace', 'Brace'], ['lock', 'Lock on'], ['burn', 'Flank burn'], ['bridge', 'All guns on the bridge']], DISCR_DEF = { brace: true, lock: true, burn: true, bridge: true };
+function discrLine(c) {
+  const a = { ...DISCR_DEF, ...(c.abAuto || {}) }, on = DISCR.filter(([k]) => a[k]).map(([, n]) => n);
+  return `<div class="discr" data-tip="${tipA(`<div class='th'>${esc(c.name)}'s discretion</div><div class='tdim'>In battle he uses these himself when their moment comes, as the enemy's commanders do. Right-click an ability's button in battle to hand it to him or take it back. His signature move, going cold, the starShells, nukes and the Iron Rain always wait for your order.</div>`)}">Uses on his own: <b>${on.length ? on.join(' · ') : 'nothing: every ability waits for you'}</b></div>`;
 }
 function worldPanel(w) {
   const me = C.player, W = WDEF[w.id], own = w.owner === me, y = K.yieldOf(w), cap = K.garrisonCap(w), P = LAY.pos[w.id];

@@ -92,7 +92,9 @@ export function fightBattle(cf) {
 }
 
 // the enemy's plan lives in enemyai.js; how crews hold or break, in morale.js
-const battleAI = () => { if (B) { EA.tick(); EA.allyTick(); EA.captains(); } }; // U8: our captains pick their targets as the enemy's do
+const battleAI = () => { if (B) { EA.tick(); EA.allyTick(); EA.captains(); AB.discretion(ownCall); } }; // U8: our captains pick their targets as the enemy's do; U9: our commanders use their abilities
+// U9: an ability one of our commanders used on his own: comms says so, and the result screen counts it among the orders
+function ownCall(c, k, A, G) { logOrder(`${A.name} (${c.name.split(' ')[0]}'s own call)`, G.name); if (S.hooks && S.hooks.note) S.hooks.note(`${c.name} · ${A.name}`, 0xe8c87e); B.abSig = null; }
 
 const armedOnField = t => S.ships.some(s => s.team === t && !s.dead && !s.def.static && !s.surrendered && !s.derelict && s.type !== 'hauler' && !s.convoy && !s.def.dropship);
 const armed = t => armedOnField(t) || (B && B.res.some(r => r.team === t && !r.done));
@@ -751,6 +753,14 @@ function useAb(k) {
   const st = AB.state(G, k, A); if (!st.ok) { toast(`${A.name}: ${st.why}`, 'bad', null, true); return; }
   AB.use(G, k); logOrder(A.name, G.name); B.abSig = null; updBar();
 }
+// U9: a right-click on an ability hands it to the commanders of the ships it would go to, or takes it back
+function autoToggle(k) {
+  const G = AB.forSel(); if (!G) return; const ld = AB.leadersOf(G), A = k === 'sig' ? AB.sigOf(G) : AB.ABIL[k], nm = A ? A.name : k;
+  if (!AB.AUTO_OK.includes(k)) { toast(`${nm} stays yours to order: ${k === 'sig' ? 'the signature move tires the crews after it' : 'it is too big a call to hand over'}`, 'bad', null, true); return; }
+  if (!ld.length) { toast(`No commander among these ships to hand ${nm} to`, 'bad', null, true); return; }
+  const on = !ld.every(c => AB.isAuto(c, k)); for (const c of ld) AB.setAuto(c, k, on);
+  toast(on ? `${nm}: ${ld.length > 1 ? 'your commanders use it' : ld[0].name.split(' ')[0] + ' uses it'} when its moment comes` : `${nm}: yours to order`, 'good', null, true); B.abSig = null; updBar();
+}
 // the helm, for the ships selected (or the whole fleet): which side to show the enemy, or to keep at range
 function helmSel(k) {
   const was = S.selection; if (!S.selection.some(s => s.team === 0 && !s.def.static)) S.selection = S.ships.filter(s => s.team === 0 && !s.dead && !s.def.static && !s.def.fighter && !s.ally);
@@ -762,14 +772,16 @@ function abilUI() {
   const L = G ? AB.list(G).map(([k, A]) => { const st = AB.state(G, k, A); return [k, A, st, AB.windowOf(G, k)]; }) : [];
   const hot = L.filter(([, , st, w]) => st.ok && w && w.now);
   const helmNow = G ? (() => { const hs = new Set(G.ships.map(s => (s.group && !s.detached ? s.group.helm : s.helm) || 'auto')); return hs.size === 1 ? [...hs][0] : null; })() : null;
-  const sig = (G ? JSON.stringify(hangInfo(G)) : '') + (S.tmode ? S.tmode.kind : '') + (S.nmode ? 'n' : '') + (B.senateArm && S.time - B.senateArm < 8 ? 'arm' : '') + (G && G.ships.every(s => s.cold) ? 'cold' : '') + (G ? G.key + G.ships.length + G.ships[0].id + (G.cmdr ? G.cmdr.id : '') + helmNow : '') + L.map(([k, , st, w]) => k + (st.ok ? 1 : 0) + (st.cd || '') + (st.n || '') + (w && w.now ? 'w' : '')).join('|') + (hot[0] ? hot[0][3].now : '');
+  const sig = (G ? JSON.stringify(hangInfo(G)) : '') + (S.tmode ? S.tmode.kind : '') + (S.nmode ? 'n' : '') + (B.senateArm && S.time - B.senateArm < 8 ? 'arm' : '') + (G && G.ships.every(s => s.cold) ? 'cold' : '') + (G ? G.key + G.ships.length + G.ships[0].id + (G.cmdr ? G.cmdr.id : '') + helmNow : '') + (G ? AB.leadersOf(G).map(c => AB.AUTO_OK.map(x => AB.isAuto(c, x) ? 1 : 0).join('')).join('') : '') + L.map(([k, , st, w]) => k + (st.ok ? 1 : 0) + (st.cd || '') + (st.n || '') + (w && w.now ? 'w' : '')).join('|') + (hot[0] ? hot[0][3].now : '');
   if (sig === B.abSig) return; B.abSig = sig;
   const who = G ? `<span class="abh" title="Orders go to the ships selected; with nothing selected, to the whole fleet">${G.cmdr ? `<b>${G.cmdr.name.split(' ')[0]}</b> · ` : ''}${G.name}</span>` : '';
   // U4: each button says when it pays and what it costs; the one whose moment has come lights up, and the hint says why
   const btn = ([k, A, st, w]) => { const key = AB_KEYS[k], part = st.ok && st.n && st.n < st.of ? ` <em>${st.n}/${st.of}</em>` : '', live = st.ok && w && w.now;
-    const tip = `${A.name} (${key}): ${A.desc}${w ? ` · When: ${w.when} · Costs: ${w.cost}` : ''}${live ? ' · NOW: ' + w.now : ''}${st.ok ? '' : ' · ' + st.why}`;
-    return `<button class="btn ab ${k === 'sig' ? 'sig' : ''} ${k === 'rain' ? 'rain' : ''} ${live ? 'live' : ''}" data-ba="ab" data-ab="${k}" ${st.ok ? '' : 'disabled'} title="${tip.replace(/"/g, '&quot;')}">${abIcon(k, st)}<span class="abt"><span class="abn">${abShort(k, G) || A.name}${part}</span>${w ? `<span class="abw">${live ? '● now' : w.when}<i>${w.cost}</i></span>` : ''}</span><kbd>${key}</kbd></button>`; };
+    const ld = G ? AB.leadersOf(G) : [], can = ld.length && AB.AUTO_OK.includes(k), au = can && ld.every(c => AB.isAuto(c, k)), some = can && !au && ld.some(c => AB.isAuto(c, k));
+    const tip = `${A.name} (${key}): ${A.desc}${w ? ` · When: ${w.when} · Costs: ${w.cost}` : ''}${live ? ' · NOW: ' + w.now : ''}${st.ok ? '' : ' · ' + st.why}${can ? ` · ${au ? 'AUTO: your commander uses it himself when its moment comes. Right-click to keep it for your own orders' : some ? 'AUTO for some of these commanders. Right-click to give it to them all' : 'Yours to order. Right-click to let your commander use it himself when its moment comes'}` : ''}`;
+    return `<button class="btn ab ${k === 'sig' ? 'sig' : ''} ${k === 'rain' ? 'rain' : ''} ${live ? 'live' : ''} ${au ? 'auto' : some ? 'autop' : ''}" data-ba="ab" data-ab="${k}" ${st.ok ? '' : 'disabled'} title="${tip.replace(/"/g, '&quot;')}">${abIcon(k, st)}${au || some ? '<i class="abA">A</i>' : ''}<span class="abt"><span class="abn">${abShort(k, G) || A.name}${part}</span>${w ? `<span class="abw">${live ? '● now' : w.when}<i>${w.cost}</i></span>` : ''}</span><kbd>${key}</kbd></button>`; };
   el.innerHTML = G ? who + L.map(btn).join('') : '';
+  if (!el._ctx) { el._ctx = true; el.addEventListener('contextmenu', e => { const b = e.target.closest('[data-ab]'); if (!b) return; e.preventDefault(); autoToggle(b.dataset.ab); }); }
   { let h = $('babhint'); if (!h) { h = document.createElement('div'); h.id = 'babhint'; const bc = $('bcmd'); if (bc) bc.appendChild(h); }
     const top = hot[0]; h.className = top ? '' : 'hide'; h.innerHTML = top ? `<b>${(abShort(top[0], G) || top[1].name)} now</b> <kbd>${AB_KEYS[top[0]]}</kbd> · ${top[3].now} <i>(costs: ${top[3].cost})</i>` : ''; }
   { const hg = $('bhang'); if (hg) { const I = G ? hangInfo(G) : null, row = [];
