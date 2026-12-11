@@ -1,0 +1,79 @@
+# GD1, the Godot trial (claude/godot-trial.md; owned by the chat Iron Rain Godot). REPORT ONLY: these jobs never block
+# a merge (they are not part of ci-ok in tests.yml, and each job continues on error).
+#   parity:  Godot 4.6 headless on Linux; godot/rules/jsmath.gd against V8; godot/rules/planet_war.gd against
+#            js/planetwar.js on 200 wars, week by week; the forecast's speed in both. Results in the job summary.
+#   windows: Mercury's globe as a Windows build (godot/globe), the maps painted fresh from js/planetgen.js, uploaded as
+#            the artifact "iron-rain-globe-windows" for a look on the RTX 4080.
+name: godot (GD1, report only)
+
+on:
+  push:
+    paths: ['godot/**', 'js/planetwar.js', 'js/planetgen.js', '.github/workflows/godot.yml']
+  pull_request:
+    paths: ['godot/**', 'js/planetwar.js', 'js/planetgen.js', '.github/workflows/godot.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: godot-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.6.3
+
+jobs:
+  parity:
+    name: GD1 parity and speed (report only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Godot ${{ env.GODOT_VERSION }} (Linux, from Godot's GitHub releases)
+        run: |
+          curl -sSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot && sudo mv /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+      - name: Math, parity and speed
+        run: SEEDS=200 SUMMARY="$GITHUB_STEP_SUMMARY" bash godot/tools/run_tests.sh
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gd1-parity-logs
+          path: /tmp/gd1_*.log
+          if-no-files-found: ignore
+
+  windows:
+    name: GD1 globe, Windows build (report only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Godot ${{ env.GODOT_VERSION }} and its Windows export templates
+        run: |
+          curl -sSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot && sudo mv /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          curl -sSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          T="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"; mkdir -p "$T"
+          unzip -q -j /tmp/templates.tpz templates/version.txt templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe -d "$T" && rm /tmp/templates.tpz
+      - name: Mercury's maps, painted fresh from js/planetgen.js
+        run: node godot/tools/export_maps.mjs --world mercury --w 2048
+      - name: Import and export
+        run: |
+          timeout 900 godot --headless --path godot --import > /tmp/import.log 2>&1 || (tail -30 /tmp/import.log; exit 1)
+          mkdir -p godot/build/windows
+          timeout 900 godot --headless --path godot --export-release "Windows Desktop" build/windows/IronRainGlobe.exe
+          ls -la godot/build/windows
+          echo "Windows build: download the artifact **iron-rain-globe-windows** from this run, unzip, run IronRainGlobe.exe (drag to orbit, wheel to zoom, click a province; H for the help line)." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iron-rain-globe-windows
+          path: godot/build/windows/
+          retention-days: 30
