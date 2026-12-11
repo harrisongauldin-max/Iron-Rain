@@ -1,0 +1,23 @@
+; Iron Rain in Godot: the GD1 trial (claude/godot-trial.md). Owned by the chat Iron Rain Godot.
+config_version=5
+
+[application]
+
+config/name="Iron Rain (Godot trial)"
+config/features=PackedStringArray("4.6")
+run/main_scene="res://globe/globe.tscn"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=2
+textures/default_filters/anisotropic_filtering_level=3
+
+[debug]
+
+gdscript/warnings/inference_on_variant=0
