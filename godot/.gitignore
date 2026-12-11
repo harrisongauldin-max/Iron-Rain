@@ -1,2 +1,4 @@
 .godot/
 /build/
+# the painted maps (made by tools/export_maps.mjs) are part of the project; the root .gitignore drops *.png
+!/globe/maps/*.png
