@@ -492,6 +492,10 @@ return { planetMat, cloudMat, sunMat, atmoMat, ringMat, bgMat, batchMat, orbitMa
 
 // ---------------------------------------------------------------- sprite batches: one draw call each
 // ground: quads lie on the plane, turned by angle (shots, plumes, missiles); otherwise they face the camera
+// at the helm the camera is down among the smoke and the sparks: a sprite right in front of it thins out instead of filling the view
+const NEAR = { on: false, x: 0, y: 0, ux: 1, uy: 0 };
+function nearFade(x, y, sz, al) { const d = (x - NEAR.x) * NEAR.ux + (y - NEAR.y) * NEAR.uy; if (d <= 1) return 0; const r = sz / d; return r > .16 ? al * (.16 / r) ** 2 : al; }
+const glare = (x, y, sz) => NEAR.on ? Math.min(sz, Math.max(.1, ((x - NEAR.x) * NEAR.ux + (y - NEAR.y) * NEAR.uy) * .016)) : sz; // a round's or a motor's glare stays a point of light there, however near it passes
 class Batch {
   constructor(map, { add = true, ground = false, ax = 0, cap = 6000, order = 10 } = {}) {
     const g = new THREE.InstancedBufferGeometry();
@@ -505,6 +509,7 @@ class Batch {
   }
   // x, y: world; h: height; w, l: size in world units; a: angle; col: hex; al: alpha; k: brightness
   add(x, y, h, w, l, a, col, al, k = 1) {
+    if (NEAR.on && !(al = nearFade(x, y, w > l ? w : l, al))) return;
     if (this.n >= this.cap) return; const i = this.n++, c = lin(col);
     this.p[i * 3] = x - O.x; this.p[i * 3 + 1] = h; this.p[i * 3 + 2] = y - O.y;
     this.s[i * 3] = w; this.s[i * 3 + 1] = l; this.s[i * 3 + 2] = a;
@@ -1162,8 +1167,10 @@ function sceneFrame() {
   lensTick(); // the opening shot's long lens, and the way back from it
   const c = S.cam, z = c.z, px = 1 / z, d = camDist();
   O.x = c.x; O.y = c.y; worldLight(c.x, c.y);
-  camera.aspect = S.W / S.H; camera.fov = FOV; camera.near = d * .04; camera.far = d * 30; camera.position.set(...camOffset(d));
+  camera.aspect = S.W / S.H; camera.fov = FOV; camera.near = d * .04; camera.far = S.conn ? Math.max(d * 30, 4e5) : d * 30; camera.position.set(...camOffset(d)); // at the helm the camera is close in, and the world behind the battle still shows
   camera.lookAt(0, 0, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  NEAR.on = !!S.conn; if (S.conn) { const o = camOffset(d), h = hyp(o[0], o[2]) || 1; NEAR.x = c.x + o[0]; NEAR.y = c.y + o[2]; NEAR.ux = -o[0] / h; NEAR.uy = -o[2] / h; }
+  bgMesh.material.uniforms.nk.value = (S.gx ? S.gx.sky : 1) * (S.conn ? .22 : 1); // and the sky is black, so the ships and their drives are the light
   // sky parallax, as before
   const u = bgMesh.material.uniforms; u.res.value.set(S.W, S.H); SH.res.value.set(S.W, S.H); SH.time.value = performance.now() / 1000;
   const sp = [.02, .05, .1].map(k => k * Math.min(1, z * 2));
@@ -1196,7 +1203,7 @@ function sceneFrame() {
   // orbits and the Belt, only the arcs near the screen
   const fpz = footprint(); let reach = 0; for (const [wx, wy] of fpz) reach = Math.max(reach, hyp(wx - c.x, wy - c.y)); reach *= 1.15;
   for (const L of orbitL) L.n = 0;
-  if (ELEV > .12) { // seen almost edge-on (the opening shot) an orbit is a line through the world: none drawn
+  if (ELEV > .12 && !S.conn) { // seen almost edge-on (the opening shot) an orbit is a line through the world: none drawn
   if (z < .002) for (let i = 0; i <= 6; i++) ring(orbitL[2], 0, 0, (2.15 + i * .2) * 4e6, reach);
   for (const b of BODIES) {
     if (b.kind === 'planet') ring(orbitL[0], 0, 0, hyp(b.x, b.y), reach);
@@ -1272,13 +1279,14 @@ function sceneFrame() {
       B.fire.add(p.x, p.y, 5, sz, sz, p._rot + g * p._spin, col, Math.min(1, f * 1.7) * .9, k);
       if (f < .4 && p.size > 6) B.smoke.add(p.x, p.y, 4, sz * 1.4, sz * 1.4, p._rot - g * p._spin * .4, 0x2a2420, (0.4 - f) * 1.1); }
     else if (p.spark) { const sv = hyp(p.vx, p.vy), L = Math.max(sv * .035, px * 6) * (.4 + f), th = Math.max(1.2, px * 1.4) * (.5 + f); B.spark.add(p.x, p.y, 4, L, th, Math.atan2(p.vy, p.vx), p.col, Math.min(1, f * 1.8), 2); }
-    else { const sz = Math.max(p.size * f, px * 1.6) * 1.6; B.dot.add(p.x, p.y, 4, sz, sz, 0, p.col, Math.min(1, f * 1.5), 1); }
+    else if (p.jet && S.conn) B.plume.add(p.x, p.y, 4, p.size * 7, p.size * 1.8, Math.atan2(-p.jy, -p.jx), 0xcfe4ff, f * .55, 1.2); // close to, a jet is a short plume and not a dot
+    else { const sz = glare(p.x, p.y, Math.max(p.size * f, px * 1.6) * 1.6); B.dot.add(p.x, p.y, 4, sz, sz, 0, p.col, Math.min(1, f * 1.5), 1); }
   }
   // shockwaves: rings in the scene itself, so the action window sees them too
   if (!inPip) punchTick(z, px);
   for (const r of S.rings) { if (!onScr(r.x, r.y, r.r * z + 40)) continue; const k = r.life / r.maxl, d = r.r * 2; if (!r.soft && k > .55 && r.max < 300) { const gs = Math.max(r.max * .45, px * 10); B.sglow.add(r.x, r.y, 2.5, gs, gs, 0, r.col, (k - .55) / .45 * .85, 2.2); } /* the strike itself: a hot flash before the ring spreads */ B.shock.add(r.x, r.y, 2, d, d, 0, r.col, k * k * (r.soft ? .2 : .5), 1.3); }
   // shield cells lighting up where a shot landed
-  if (!(S.gx && S.gx.ripples === false)) for (const q of S.ripples || []) { const s = q.s; if (s.dead || !onScr(s.x, s.y, s.r * z * 3)) continue; const k = 1 - (S.time - q.t) / .4; if (k <= 0) continue;
+  if (!(S.gx && S.gx.ripples === false)) for (const q of S.ripples || []) { const s = q.s; if (s.dead || !onScr(s.x, s.y, s.r * z * 3)) continue; const k = (1 - (S.time - q.t) / .4) * (S.conn && S.conn.s === s ? .45 : 1) /* her own shield, seen from just behind it */; if (k <= 0) continue;
     const g = 1 - k, R = Math.max(s.r * 1.25, s.def.static ? 0 : vrOf(s) * 1.5), x = s.x + Math.cos(q.a) * R, y = s.y + Math.sin(q.a) * R, sz = R * (q.big ? .36 : .22) * (.55 + g * 1.1); // the cells light where the shot landed, and the light spreads out across the bubble as it fades
     B.hex.add(x, y, 3, sz, sz, q.a, q.col || 0x9fdcff, k * .55, 1.4); B.hex.add(x, y, 3.01, sz * .5, sz * .5, q.a + 1, 0xe8f8ff, k * k * .5, 1.8);
     const rd = R * (q.big ? .6 : .36) * (.15 + g); B.shock.add(x, y, 2.9, rd, rd, 0, q.col || 0x9fdcff, k * k * .45, 1.5); // the ripple ring running out from the hit
@@ -1294,7 +1302,7 @@ function sceneFrame() {
         B.sglow.add(p.x + ca * L * .55, p.y + sa * L * .55, 3, th * 9, th * 9, 0, D.col, .3, 1.8);
         const age = D.life - p.life; if (age < .2 && age >= 0) { const f = 1 - age / .2, mx = p.x - p.vx * age, my = p.y - p.vy * age, wob = .85 + .15 * Math.sin(S.time * 71 + p.x);
           B.plume.add(mx, my, 3.1, Math.max(th * 9, 30 * px) * f * wob, th * (2.5 + 2 * f), ang + PI, D.col, f * .65, 1.8); B.sglow.add(mx, my, 3.1, th * (3 + 5 * f) * wob, th * (3 + 5 * f) * wob, 0, 0xfff0d8, f * f * .7, 2); } } }
-    else if (D.kind === 'flak') { const L = Math.max(sv * .012, 8 * px); B.streak.add(p.x, p.y, 3, L, Math.max(2.2, px * 2), ang, D.col, 1, 2.6); B.glow.add(p.x, p.y, 3, Math.max(4, px * 5), Math.max(4, px * 5), 0, D.col, .5, 1.8); } // a flak round: a short bright dash with a hot head
+    else if (D.kind === 'flak') { const L = Math.max(sv * .012, 8 * px); B.streak.add(p.x, p.y, 3, L, Math.max(2.2, px * 2), ang, D.col, 1, 2.6); const gs = glare(p.x, p.y, Math.max(4, px * 5)); B.glow.add(p.x, p.y, 3, gs, gs, 0, D.col, .5, 1.8); } // a flak round: a short bright dash with a hot head
     else { const L = Math.max(sv * .02, 12 * px), th = Math.max(2, px * 1.8); B.streak.add(p.x - Math.cos(ang) * L * .9, p.y - Math.sin(ang) * L * .9, 3, L * 1.8, th * .5, ang, D.col, .3, 2); B.streak.add(p.x, p.y, 3, L, th, ang, D.col, 1, 2.6); } // a gun round: a tracer with a fading tail, so a broadside reads as a volley
     if (D.kind === 'flak' && p.life < .1 && !p._puffed) { p._puffed = true; flakPuff(p.x, p.y, p.vx, p.vy); } // the round bursting at the end of its run
     if ((D.kind === 'bullet' || D.kind === 'flak') && D.life) { // the muzzle flash: a short bright cone at the gun for the round's first few frames, sized to the calibre
@@ -1309,12 +1317,12 @@ function sceneFrame() {
     if (!inPip) { const sp = Math.hypot(m.vx, m.vy), va = sp > 40 ? Math.atan2(m.vy, m.vx) : (m._da ?? m.a); if (m._da === undefined) m._da = va; else m._da += angDiff(m._da, va) * (1 - Math.exp(-10 * GDT)); }
     const da = m._da ?? m.a, ca = Math.cos(da), sa = Math.sin(da);
     // drawn at 150× real size (5× the hulls' 30×, and following the Hulls setting), never under 4 px so a salvo can still be followed; the plume carries it at range
-    const L = Math.max(MISSILE_M[m.nuke ? 'nuke' : m.emp ? 'emp' : 'std'] * M_TO_UNITS * MISSILE_X * (S.hullX || HULL_REF) / HULL_REF, 4 * px), Wd = L * .25;
+    const L = Math.max(MISSILE_M[m.nuke ? 'nuke' : m.emp ? 'emp' : 'std'] * M_TO_UNITS * MISSILE_X * (S.hullX || HULL_REF) / HULL_REF * (S.conn ? .4 : 1) /* at the helm, nearer their real size beside the ships */, 4 * px), Wd = L * .25;
     const tc = m.emp ? 0x8fd3ff : m.nuke ? 0xff4b3e : hex(S.teamc[m.team].light);
     (m.nuke ? missileM.nuke : m.emp ? missileM.emp : missileM.std).add(m.x, m.y, 3, -da, L, L, L, tc); // the 3-D body, its fins and bands in the team's colour (hulls.js)
     if (m.nuke && (S.time * 5 | 0) % 2) B.glow.add(m.x + ca * L * .1, m.y + sa * L * .1, 3.1, Wd * 2.2, Wd * 2.2, 0, 0xff5040, .9, 1.8); // the warhead's blinking light
     if (m.thrusting) { const ex = m.emp ? 0x8fd3ff : 0xffc8a0, fl = .9 + .1 * Math.sin(S.time * 53 + m.x), nx = m.x - ca * L * .5, ny = m.y - sa * L * .5, pl = Math.max(L * 3.2, 12 * px) * (m.nuke ? 1.3 : 1) * fl; // the plume follows the body, with a floor so a salvo reads at range
-      B.glow.add(nx, ny, 3, Math.max(Wd * 1.5, 2 * px), Math.max(Wd * 1.5, 2 * px), 0, ex, .8, 1.8); // glare at the nozzle
+      const gs = glare(nx, ny, Math.max(Wd * 1.5, 2 * px)); B.glow.add(nx, ny, 3, gs, gs, 0, ex, .8, 1.8); // glare at the nozzle
       B.plume.add(nx, ny, 2, pl, Math.max(Wd * 1.3, 4), da, ex, .95, 1.6); /* the tail */ B.plume.add(nx, ny, 2.01, pl * .45, Math.max(Wd * .7, 2.5), da, 0xffffff, 1, 2.4); /* the white throat */
       if (!S.paused && !inPip && Math.random() < 36 * GDT && px < 40) S.parts.push({ x: m.x - ca * 8, y: m.y - sa * 8, vx: m.vx * .15 + rand(-6, 6), vy: m.vy * .15 + rand(-6, 6), life: m.nuke ? 2.2 : 1.1, max: m.nuke ? 2.2 : 1.1, size: (m.nuke ? 9 : 4) + px * .6, col: 0x9a948c, smoke: 1, drag: 1.5 }); }
   }
@@ -1504,7 +1512,7 @@ function hullX(v) { if (v.xmax === undefined) { const g = v.hull && v.hull.geome
 const skinW = (v, lx) => Math.max(.03, v.hw ? v.hw(lx) : .18);
 function jet(s, v, vr, lx, ly, dx, dy, k) { // a cold-gas puff from the hull's skin at (lx, ly), blowing along local (dx, dy)
   const ca = Math.cos(s.a), sa = Math.sin(s.a), sp = 30 + vr * 1.6 * (.7 + .3 * k);
-  S.parts.push({ x: s.x + (lx * ca - ly * sa) * vr, y: s.y + (lx * sa + ly * ca) * vr, vx: s.vx + (dx * ca - dy * sa) * sp + rand(-8, 8), vy: s.vy + (dx * sa + dy * ca) * sp + rand(-8, 8), life: rand(.16, .26), max: .26, size: vr * (.03 + .025 * k) + .4, col: 0xdfe6ee, drag: 3.5 });
+  S.parts.push({ x: s.x + (lx * ca - ly * sa) * vr, y: s.y + (lx * sa + ly * ca) * vr, vx: s.vx + (dx * ca - dy * sa) * sp + rand(-8, 8), vy: s.vy + (dx * sa + dy * ca) * sp + rand(-8, 8), life: rand(.16, .26), max: .26, size: vr * (.03 + .025 * k) + .4, col: 0xdfe6ee, drag: 3.5, jet: 1, jx: dx * ca - dy * sa, jy: dx * sa + dy * ca });
 }
 function thrusters(s, v, vr, vz, dark) {
   const dt = GDT; if (!(dt > 0)) return; hullX(v);
@@ -1755,13 +1763,14 @@ function drawFxOverlay(z, px) {
   ctx.globalCompositeOperation = 'lighter'; G.ground();
   for (const s of S.ships) {
     if (s.dead || (!s.seen && s.team !== 0) || !s.def.shield || s.sh <= 0 || !onScr(s.x, s.y, s.r * z * 2)) continue;
+    if (S.conn && S.conn.s === s && !(s.braceT > S.time)) continue; // her own bubble would stand between the player and the view
     const R = Math.max(s.r * 1.25, s.def.static ? 0 : vrOf(s) * 1.5), f = s.sh / s.def.shield; // the bubble always clears the hull, whatever the Hull size
     if (s.def.static) { G.circle(s.x, s.y, R).stroke({ width: Math.max(px, 1.5), color: 0x8fd3ff, alpha: s.shFlash > 0 ? .5 : .05 + .08 * f }); continue; }
-    if (s.sub && (s.braceT > S.time || S.selection.includes(s))) { // the two halves of the shield, port and starboard; a braced half burns bright
+    if (s.sub && (s.braceT > S.time || (S.selection.includes(s) && !S.conn))) { // the two halves of the shield, port and starboard; a braced half burns bright
       for (const side of [-1, 1]) { const v = side > 0 ? s.shS : s.shP, cap = s.def.shield / 2, a0 = s.a + side * PI / 2, br = s.braceT > S.time && s.braceSide === side;
         if (v <= 0) continue; G.moveTo(s.x + Math.cos(a0 - 1.3) * R, s.y + Math.sin(a0 - 1.3) * R); G.arc(s.x, s.y, R * (br ? 1.06 : 1), a0 - 1.3, a0 + 1.3); G.stroke({ width: Math.max(px * (br ? 3 : 1.4), s.r * (br ? .07 : .025)), color: br ? 0xbfe8ff : 0x8fd3ff, alpha: (br ? .55 : .16) * Math.min(1, v / cap + .2) }); } }
     if (s.shFlash > 0) { const k = s.shFlash / .35; G.moveTo(s.x + Math.cos(s.shA - .7) * R, s.y + Math.sin(s.shA - .7) * R); G.arc(s.x, s.y, R, s.shA - .7, s.shA + .7); G.stroke({ width: Math.max(2 * px, s.r * .08), color: 0x8fd3ff, alpha: .8 * k }); G.circle(s.x, s.y, R).stroke({ width: Math.max(px, s.r * .03), color: 0x8fd3ff, alpha: .18 * k }); }
-    else if (S.selection.includes(s) || S.time - (s.shHit ?? -99) < 2.5) G.circle(s.x, s.y, R).stroke({ width: Math.max(px, 1), color: 0x8fd3ff, alpha: .05 + .1 * f }); // quiet unless selected or just hit
+    else if ((S.selection.includes(s) && !S.conn) || S.time - (s.shHit ?? -99) < 2.5) G.circle(s.x, s.y, R).stroke({ width: Math.max(px, 1), color: 0x8fd3ff, alpha: .05 + .1 * f }); // quiet unless selected or just hit
   }
   // a bow lance building its charge: a glowing line down the bore, brighter as it fills; both sides can see it
   for (const s of S.ships) {
@@ -1794,7 +1803,7 @@ const glyphOf = (type, fac) => { const k = type + ':' + fac; if (GLYPH_CACHE[k])
 const HC = f => f > .5 ? 0x3ddc84 : f > .25 ? 0xff9a3c : 0xff4b3e; // health: green, amber, red, never a faction colour
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 function drawOverlay(z, px, icons) {
-  const g = G, sel = S.selection, pulse = .5 + .5 * Math.sin(S.time * 7);
+  const g = G, sel = S.conn ? [] : S.selection /* at the helm: no rings and order lines round the ship she flies */, pulse = .5 + .5 * Math.sin(S.time * 7);
   // fields: a faint wash where the rocks are
   g.ground(); for (const f of S.fields) if (!f.hulk && z > 2e-4 && onScr(f.x, f.y, f.r * z + 40)) g.circle(f.x, f.y, f.r).fill({ color: 0x8a7a68, alpha: .03 });
   // worlds stay findable at any zoom: a marker, an owner ring, a name, an owner bar and status marks; biggest first
@@ -1937,7 +1946,7 @@ function drawOverlay(z, px, icons) {
     if (!s.surrendered && !disabled(s) && (s.broken || s.waver > S.time) && (isSel || !minLab && (s.broken ? s.r * z > 2.5 || s.def.cmd : s.r * z > 6))) label(s.broken ? (s.orderly ? 'WITHDRAWING' : 'BROKEN · RUNNING') : 'WAVERING', ...fp(s.x, s.y + s.r + 8 * px), s.broken ? (s.team === 0 ? 0xff8a7a : 0xffd27a) : 0xe8c87e, false, true);
     if (s.cmdr && (isSel || !minLab && s.r * z > 14 && (S.mode !== 'battle' || s.hp < s.def.hp * .6 || S.time - (s.lastHit ?? -99) < 4) || S.inspect === s)) label('★ ' + s.cmdr.name, ...fp(s.x, s.y - Math.max(s.r + 12, 14 * px) - (s.def.shield ? 40 : 30) * px), s.team === 0 ? 0xf2c14e : hex(S.teamc[s.team].light));
     if (s.team === 2 && s.def.static && (isSel || S.inspect === s || s.r * z > 12)) label((s.derelict ? 'ABANDONED ' : 'NEUTRAL ') + s.def.name.toUpperCase(), ...fp(s.x, s.y + s.r + 8 * px), 0xc0c4c8);
-    if (s.h && (isSel || s.r * z > 20) && s.team === 0 && (s.h.ripwing || s.h.starshell || s.h.boarder)) label([s.h.ripwing ? `${s.h.ripwing} ripWing${s.h.ripwing === 1 ? '' : 's'}` : '', s.h.starshell ? `${s.h.starshell} starShells` : '', s.h.boarder ? `${s.h.boarder} pod${s.h.boarder === 1 ? '' : 's'}` : '', s.hmode === 'hold' ? 'holding' : ''].filter(Boolean).join(' · '), ...fp(s.x, s.y + s.r + 8 * px + (disabled(s) ? 14 * px : 0)), 0xcfd8e0);
+    if (!S.conn && s.h && (isSel || s.r * z > 20) && s.team === 0 && (s.h.ripwing || s.h.starshell || s.h.boarder)) label([s.h.ripwing ? `${s.h.ripwing} ripWing${s.h.ripwing === 1 ? '' : 's'}` : '', s.h.starshell ? `${s.h.starshell} starShells` : '', s.h.boarder ? `${s.h.boarder} pod${s.h.boarder === 1 ? '' : 's'}` : '', s.hmode === 'hold' ? 'holding' : ''].filter(Boolean).join(' · '), ...fp(s.x, s.y + s.r + 8 * px + (disabled(s) ? 14 * px : 0)), 0xcfd8e0);
   }
   g.ground(); for (const h of S.hulks || []) { if (h.dead || h.r * z < 5 || !onScr(h.x, h.y, 60)) continue; const hs = S.selection.some(s => s.type === 'hauler'); // a hulk: cover for the fight, salvage after it
     label((h.title ? 'WRECK OF THE ' + h.title : h.def.name + ' WRECK').toUpperCase() + (hs ? ' · SALVAGE ' + Math.round(h.salvage) : ''), ...fp(h.x, h.y + h.r + 8 * px), 0xa8a29a, false, 'skip'); }

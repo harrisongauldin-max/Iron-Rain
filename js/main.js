@@ -2,6 +2,7 @@ import { S } from './state.js';
 import { update, newGame, attract, setGameOverHandler, explosion, nukeBlast } from './sim.js';
 import { initRender, render, drawMini, resizeRender, setBloom, applyQuality, setLowRes } from './render.js';
 import { preset, setQualityName, setHullX, nextIn, QUALITY_ORDER, HULL_STEPS } from './gfx.js';
+import { initHelm } from './helm.js';
 import { initInput, camUpdate, MMS, fitMini } from './input.js';
 import * as SL from './sessionlog.js';
 import { buildUI, updUI, togglePause, showHelp, endGame, $, buildMenu, toggleCmdPanel, forceUI, toggleGrpPanel, startRename, endRename, worldJump, toggleLog, jumpTo, setOTab, OPTS, saveOpts, AP_LIST, speedTxt } from './ui.js';
@@ -27,7 +28,7 @@ async function boot() {
   try { await initRender(); }
   catch (err) { console.error(err); $('menu').querySelector('.card').insertAdjacentHTML('beforeend', '<p style="color:#ff8a6e">The renderer failed to start in this browser: ' + err.message + '</p>'); return; }
   const cv = document.getElementById('c'); const mm = $('mini');
-  initInput(cv, mm); initGfxMenu();
+  initHelm(cv); initInput(cv, mm); initGfxMenu();
   setGameOverHandler(endGame);
   addEventListener('resize', () => { S.W = innerWidth; S.H = innerHeight; resizeRender(); });
   $('bVec').classList.add('on'); $('bBloom').classList.toggle('on', S.bloom);

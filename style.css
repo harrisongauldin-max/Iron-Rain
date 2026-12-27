@@ -1627,3 +1627,30 @@ body.bcalm #babhint{top:-46px}
 #bcmd .btn.ab{position:relative}
 #bcmd .btn.ab .abA{position:absolute;top:2px;left:3px;font:700 8.5px/1 var(--sans,sans-serif);font-style:normal;color:#0c0a0c;background:var(--gold,#e8c87e);border-radius:2px;padding:1px 2px;letter-spacing:0}
 #bcmd .btn.ab.auto{box-shadow:inset 0 0 0 1px rgba(232,200,126,.45)}
+
+/* at the helm (helm.js): one ship flown by hand. The fleet's panels stand down; what is left is the view, the marks on it and her own panel */
+body.conn :is(#selp,#grpp,#cmdp,#bcmd,#bobj,#log,#hovtip,#wstrip,#build){display:none!important}
+body.conn #c{cursor:none}
+#conn{position:fixed;inset:0;z-index:7;pointer-events:none;font:12px ui-monospace,Consolas,monospace;color:var(--ivory)}
+body:not(.conn) #conn{display:none}
+#conn .cx{position:absolute;left:0;top:0;will-change:transform}
+#conn .ring:before{content:"";position:absolute;left:-15px;top:-15px;width:28px;height:28px;border:1px solid rgba(239,230,210,.75);border-radius:50%}
+#conn .ring:after{content:"";position:absolute;left:-2px;top:-2px;width:3px;height:3px;border-radius:50%;background:var(--ivory)}
+#conn .ring.fire:before{border-color:var(--gold);box-shadow:0 0 8px rgba(242,193,78,.5)}
+#conn .tgt:before{content:"";position:absolute;left:-21px;top:-21px;width:40px;height:40px;border:1px solid var(--red-hi);transform:rotate(45deg);opacity:.55}
+#conn .tgt.reach:before{opacity:1}#conn .tgt.lock:before{border-width:2px;left:-22px;top:-22px}
+#conn .tgt span{position:absolute;left:14px;top:20px;white-space:nowrap;line-height:1.35;color:#ff9a8a;text-shadow:0 1px 3px #000}
+#conn .tgt b{display:block;color:var(--ivory);font-weight:600}
+#conn .way:before{content:"";position:absolute;left:-6px;top:-6px;width:10px;height:10px;border:1px solid #8fc7e8;border-radius:50%}
+#conn .way span{position:absolute;left:10px;top:-8px;color:#8fc7e8;white-space:nowrap;opacity:.8}
+#conn .way.mute span{display:none}
+#conn .cwarn{position:absolute;left:50%;top:118px;transform:translateX(-50%);padding:6px 14px;border-left:3px solid var(--red-hi);background:rgba(10,6,8,.82);color:#ffb0a6;font-size:14px;visibility:hidden}
+#conn .cwarn.on{visibility:visible}#conn .cwarn b{font-size:20px;color:#ff6a5a}#conn .cwarn em{font-style:normal;color:var(--ivory);margin-left:12px;font-size:16px}
+#conn .cpan{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:16px;align-items:stretch;padding:10px 16px;background:rgba(8,9,14,.84);border-top:2px solid var(--gold)}
+#conn .cthr{position:relative;width:12px;min-height:72px;background:rgba(255,255,255,.08);margin-right:34px}
+#conn .cthr i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#e9f4ff,#6fb4ff)}
+#conn .cthr b{position:absolute;left:18px;bottom:0;font-weight:500}
+#conn .cmain{min-width:330px}#conn .cn{font:600 15px var(--serif);letter-spacing:.08em;margin-bottom:6px}#conn .cn em{font:500 13px ui-monospace,Consolas,monospace;letter-spacing:0;color:#8fc7e8;margin-left:14px}
+#conn .cst span{margin-right:14px;color:var(--dim)}#conn .cst b{color:var(--ivory);font-weight:500}#conn .cst div{margin-top:8px;color:var(--gold)}
+#conn .ckeys{display:grid;grid-template-columns:repeat(2,auto);gap:2px 16px;align-content:center;color:var(--dim);font-size:11px}
+#conn .ckeys kbd{display:inline-block;min-width:38px;color:var(--ivory);font:11px ui-monospace,Consolas,monospace}

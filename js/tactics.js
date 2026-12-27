@@ -41,7 +41,7 @@ export function cut(kind, o, score, hold, text) {
   DIR.cur = { kind, ship, x: o.x, y: o.y, vx: o.vx || 0, vy: o.vy || 0, score, until: now + hold, t0: now, text, az: (Math.random() - .5) * 1.6, R: o.R || null }; DIR.lastCut = now;
   if (typeof document !== 'undefined') { const c = document.querySelector('#pip .pcap'); if (c) { c.textContent = text; c.parentNode.classList.remove('cutin'); void c.parentNode.offsetWidth; c.parentNode.classList.add('cutin'); } }
   // the biggest moments take the main view for a few seconds, with the clock slowed to watch them
-  if (score >= 80 && !DIR.off && T.real - (DIR.takeT || -99) > 12 && !T.ff) { DIR.takeT = T.real; DIR.takeUntil = T.real + 2.8;
+  if (score >= 80 && !DIR.off && !S.conn && T.real - (DIR.takeT || -99) > 12 && !T.ff) { DIR.takeT = T.real; DIR.takeUntil = T.real + 2.8;
     if (!T.slowUntil && S.speed >= 1) { T.slowPrev = S.speed; S.speed = .35; T.slowUntil = T.real + 2.4; T.lastSlow = T.real; speedLabel(); } }
 }
 // at the first shots the main camera glides in close enough to see the hulls, if the player is looking at the fight
@@ -70,8 +70,8 @@ export function pipFrame(dt) {
   if ((!C0 || now > C0.until) && T.contact) {
     let best = null, bv = 0; for (const [s, h] of DIR.heat) { if (s.dead || now - h.t > 6) { DIR.heat.delete(s); continue; } if (!s.def.cmd && !s.cmdr) continue; /* only a capital ship's fight is worth the window; else it stays dark */ const v = h.v * (s.cmdr ? 1.6 : 1); if (v > bv && h.v > 4) { bv = v; best = s; } }
     if (best) cut('heat', best, 12, 6, `${best.team === 0 ? '' : 'Enemy '}${best.title || best.def.name} under fire`); C0 = DIR.cur; }
-  const live = C0 && now < C0.until + 1.5 && !DIR.off && !S.orrery;
-  el.classList.toggle('show', !!live || DIR.off); 
+  const live = C0 && now < C0.until + 1.5 && !DIR.off && !S.orrery && !S.conn;
+  el.classList.toggle('show', !!live || (DIR.off && !S.conn)); 
   if (!live) { S.pip = null; return; }
   if (C0.ship && !C0.ship.dead) { C0.x = C0.ship.x; C0.y = C0.ship.y; C0.vx = C0.ship.vx; C0.vy = C0.ship.vy; } else { C0.x += C0.vx * dt * S.speed * (S.paused ? 0 : 1); C0.y += C0.vy * dt * S.speed * (S.paused ? 0 : 1); }
   const b = el.getBoundingClientRect(), r = { x: Math.round(b.left) + 1, y: Math.round(b.top) + 1, w: Math.round(b.width) - 2, h: Math.round(b.height) - 2 };

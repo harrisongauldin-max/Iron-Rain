@@ -15,6 +15,7 @@ import { buildUI, forceUI, toast } from './ui.js';
 import { enterStrat, leaveStrat } from './stratview.js';
 import { hyp } from './util.js';
 import * as TC from './tactics.js';
+import * as HM from './helm.js';
 import * as AB from './abilities.js';
 import { setHelm, launchAt, toggleHangars, LAUNCH_R } from './commands.js';
 import { setTargetMode, setNukeMode, openingShot } from './input.js';
@@ -246,7 +247,7 @@ function finish(r) {
   if (cf.assault && !r.taken) { const left = OPS.garrisonLeft(); K.assaultFailed(w, left != null ? left : w.garrison, B.me); }
   if (!cf.quest && !cf.assault) K.afterBattle(res);
   else { CM.battleFate(Object.assign({}, res, { wins: res.attWin ? cf.atts : cf.defs, loses: res.attWin ? cf.defs : cf.atts })); if (cf.assault && !r.taken && !w.siege && K.hostile(B.me, w.owner) && K.cfOwn(cf, B.me).some(f => f.ships.length)) K.newSiege(w, B.me); }
-  const done = B.resolve; B = null; TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
+  const done = B.resolve; B = null; HM.give(null); TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
   S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
   enterStrat(); done(res);
 }
@@ -335,7 +336,7 @@ export function autoRest() {
   if (!B || B.endT != null) return;
   // hand the rest of the fight to the dice: what has happened so far stands
   const { cf } = B; writeBack();
-  opsPay(null); music(0); S.follow = null; if (S.camReset) S.camReset(); const done = B.resolve; B = null; TC.teardown(); TRN.teardown(); OPS.teardown(); S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
+  opsPay(null); music(0); S.follow = null; if (S.camReset) S.camReset(); const done = B.resolve; B = null; HM.give(null); TC.teardown(); TRN.teardown(); OPS.teardown(); S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
   let res;
   if (!K.cfFleets(cf, cf.att).length) { res = { attWin: false, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, space: cf.space }; K.afterBattle(res); }
   else if (!K.cfFleets(cf, cf.def).length && !cf.withWorld) { res = { attWin: true, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, space: cf.space }; K.afterBattle(res); }
@@ -344,7 +345,7 @@ export function autoRest() {
 }
 export const inBattle = () => !!B;
 function cmdClick(e) { const b = e.target.closest('[data-ba]'); if (!b || !B) return; const k = b.dataset.ba;
-  if (k === 'cmdopen') { B.cmdOpen = true; B.abSig = null; return; } if (k === 'cmdfold') { B.cmdOpen = false; S.selection = []; S.inspect = null; B.abSig = null; return; } if (k === 'hang') hangar(b.dataset.hg); else if (k === 'closing') closingToggle(); else if (k === 'finish') autoRest(); else if (k === 'commit') commitReserves(); else if (k === 'ab') { useAb(b.dataset.ab); } else if (k === 'helm') { helmSel(b.dataset.helm); } else if (k === 'adv') { TC.advance(); logOrder('Advance', 'the whole fleet'); if (S.paused) { S.paused = false; document.body.classList.remove('paused'); } } else if (k === 'tac') { TC.T.tac = !TC.T.tac; updBar(); } else if (k === 'fire') fireToggle(); }
+  if (k === 'conn') { HM.take(); return; } if (k === 'cmdopen') { B.cmdOpen = true; B.abSig = null; return; } if (k === 'cmdfold') { B.cmdOpen = false; S.selection = []; S.inspect = null; B.abSig = null; return; } if (k === 'hang') hangar(b.dataset.hg); else if (k === 'closing') closingToggle(); else if (k === 'finish') autoRest(); else if (k === 'commit') commitReserves(); else if (k === 'ab') { useAb(b.dataset.ab); } else if (k === 'helm') { helmSel(b.dataset.helm); } else if (k === 'adv') { TC.advance(); logOrder('Advance', 'the whole fleet'); if (S.paused) { S.paused = false; document.body.classList.remove('paused'); } } else if (k === 'tac') { TC.T.tac = !TC.T.tac; updBar(); } else if (k === 'fire') fireToggle(); }
 // the hangar row: what the ships selected (or the whole fleet) carry, and how to send it
 function hangInfo(G) {
   const L = G ? G.ships : [], sum = k => L.reduce((a, s) => a + (s.h && s.h[k] > 0 ? s.h[k] : 0), 0), has = k => L.some(s => s.def.hangar && s.def.hangar[k]);
@@ -772,7 +773,7 @@ function abilUI() {
   const L = G ? AB.list(G).map(([k, A]) => { const st = AB.state(G, k, A); return [k, A, st, AB.windowOf(G, k)]; }) : [];
   const hot = L.filter(([, , st, w]) => st.ok && w && w.now);
   const helmNow = G ? (() => { const hs = new Set(G.ships.map(s => (s.group && !s.detached ? s.group.helm : s.helm) || 'auto')); return hs.size === 1 ? [...hs][0] : null; })() : null;
-  const sig = (G ? JSON.stringify(hangInfo(G)) : '') + (S.tmode ? S.tmode.kind : '') + (S.nmode ? 'n' : '') + (B.senateArm && S.time - B.senateArm < 8 ? 'arm' : '') + (G && G.ships.every(s => s.cold) ? 'cold' : '') + (G ? G.key + G.ships.length + G.ships[0].id + (G.cmdr ? G.cmdr.id : '') + helmNow : '') + AB.AUTO_OK.map(x => AB.isAuto(x) ? 1 : 0).join('') + L.map(([k, , st, w]) => k + (st.ok ? 1 : 0) + (st.cd || '') + (st.n || '') + (w && w.now ? 'w' : '')).join('|') + (hot[0] ? hot[0][3].now : '');
+  const sig = (G ? JSON.stringify(hangInfo(G)) : '') + (S.tmode ? S.tmode.kind : '') + (HM.candidate() ? 'h' : '') + (S.nmode ? 'n' : '') + (B.senateArm && S.time - B.senateArm < 8 ? 'arm' : '') + (G && G.ships.every(s => s.cold) ? 'cold' : '') + (G ? G.key + G.ships.length + G.ships[0].id + (G.cmdr ? G.cmdr.id : '') + helmNow : '') + AB.AUTO_OK.map(x => AB.isAuto(x) ? 1 : 0).join('') + L.map(([k, , st, w]) => k + (st.ok ? 1 : 0) + (st.cd || '') + (st.n || '') + (w && w.now ? 'w' : '')).join('|') + (hot[0] ? hot[0][3].now : '');
   if (sig === B.abSig) return; B.abSig = sig;
   const who = G ? `<span class="abh" title="Orders go to the ships selected; with nothing selected, to the whole fleet">${G.cmdr ? `<b>${G.cmdr.name.split(' ')[0]}</b> · ` : ''}${G.name}</span>` : '';
   // U4: each button says when it pays and what it costs; the one whose moment has come lights up, and the hint says why
@@ -792,7 +793,7 @@ function abilUI() {
     if (I && I.any.wings) row.push(hb('wings', AB_ICON.burn, I.held ? 'ripWings · held' : 'ripWings · auto', I.wings + I.out, 'L', `ripWings (L): on auto they launch when an enemy comes within 2,700 km of the carrier and come home when it is clear; held, they stay aboard. ${I.wings} aboard, ${I.out} out`, !I.held, false));
     if (I && I.any.nk) row.push(hb('nuke', AB_ICON.nuke, 'Nuke', I.nk, 'G', `Nuclear missile (G): click a point within 15,000 km. 650 km blast; it washes out sensors for 8,000 km. Every warhead fired costs you at home. ${I.nk} ready`, S.nmode, !I.nk));
     hg.innerHTML = row.length ? `<span class="abh">Hangars</span>` + row.join('') : ''; hg.classList.toggle('hide', !row.length); } }
-  const hl = $('bhelm'); if (hl) hl.innerHTML = G ? `<span class="abh">Helm</span>` + HELMS.map(([k, n, d]) => `<button class="btn hm ${helmNow === k ? 'on' : ''}" data-ba="helm" data-helm="${k}" title="${n}: ${d}">${n}</button>`).join('') : '';
+  const hl = $('bhelm'); if (hl) hl.innerHTML = G ? `<span class="abh">Helm</span>` + HELMS.map(([k, n, d]) => `<button class="btn hm ${helmNow === k ? 'on' : ''}" data-ba="helm" data-helm="${k}" title="${n}: ${d}">${n}</button>`).join('') + `<button class="btn hm" data-ba="conn" title="Fly the selected ship yourself, from a camera behind her (Z)" ${HM.candidate() ? '' : 'disabled'}>Take the helm <kbd>Z</kbd></button>` : '';
 }
 // what the boarders go for on a capital ship
 const BAIM = { bridge: ['Take the bridge', 'Boarders: cut through to the bridge and take her. The quickest capture; the bridge is wrecked in the fighting'], engines: ['Wreck the engines', 'Boarders: blow her engines. Quick, and she is dead in space whatever happens after; then they push on for the bridge'], whole: ['Capture her whole', 'Boarders: take her deck by deck. Slow and costly, but she comes over intact, crew and all, and it shakes her fleet more'] };

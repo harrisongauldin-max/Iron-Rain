@@ -517,6 +517,7 @@ function applyThrust(s, dt) {
   // U2: inside an enemy's guns a warship does not flip to brake on the main drive and show him her stern; she keeps her
   // bow or broadside to him and sheds speed on her thrusters, which brake more weakly
   if (!d.fighter && !d.shell && !d.static && S.mode === 'battle' && FIGHTING[s.order.type] && !s.flee && foeGap(s) < 12000 && s.gapB != null && Math.abs(angDiff(s.gapB, h)) > 1.9) h = G.face != null ? G.face : s.gapB;
+  if (flown(s)) h = S.conn.want; // the player's hand is on the helm
   turnTo(s, h, dt);
   const cx = Math.cos(s.a), cy = Math.sin(s.a);
   const main = clamp(ax * cx + ay * cy, 0, T);
@@ -577,7 +578,16 @@ export function setIdle(s, x, y, face) { s.order = { type: 'idle', x: x ?? s.x, 
 function orderDone(s, o, x, y) { if (o.next) { s.order = o.next; s.engage = null; if (s.group && s.group.flag === s) s.group.hdg = Math.atan2(s.order.y - s.y, s.order.x - s.x) || s.group.hdg; } else setIdle(s, x, y, o.face); }
 const carrierOk = s => s.carrier && !s.carrier.dead && s.carrier.team === s.team && !disabled(s.carrier);
 
+// the player at the helm (helm.js): the drive pushes along her heading and nothing brakes for her; she keeps her way when it
+// is cut. Past her best speed (the flank burn's, 1.8 times cruise) the drive only turns her course, it adds no more
+const flown = s => S.conn && S.conn.s === s && S.conn.on ? S.conn : null;
+function connDrive(s, c) {
+  const T = s.def.thrust * Math.max(s.hf, .2) * c.thr, top = s.def.cruise * 1.8, v = hyp(s.vx, s.vy); let ax = Math.cos(s.a) * T, ay = Math.sin(s.a) * T;
+  if (v > top) { const ux = s.vx / v, uy = s.vy / v, al = ax * ux + ay * uy; if (al > 0) { ax -= ux * al; ay -= uy * al; } }
+  s.transit = 0; s.tOn = false; finish(s, ax, ay); G.face = c.want;
+}
 function think(s, dt) {
+  { const c = flown(s); if (c) return connDrive(s, c); }
   const o = s.order; s.thinkT -= dt;
   const friendlyOrder = o.type === 'follow' || o.type === 'guard' || o.type === 'dock';
   if ((o.type === 'attack' || o.type === 'board' || o.type === 'salvage' || friendlyOrder) && (!o.t || o.t.dead || (friendlyOrder ? o.t.team !== s.team : o.t.team === s.team))) { orderDone(s, o); return think(s, dt); }
@@ -904,6 +914,9 @@ export function lead(sx, sy, svx, svy, tx, ty, tvx, tvy, sp) {
 function pickTarget(s, w, mx, my) {
   const D = w.def, R = D.pd || (s.def.static && s.team < 2) || longFire(s.team) ? D.range : effR(D), base = s.a + w.dir; let best = null, bs = 1e18;
   if (D.pd) { for (const m of S.missiles) { if (m.team === s.team || m.dead) continue; const d2 = (m.x - mx) ** 2 + (m.y - my) ** 2; if (d2 < R * R && d2 < bs) { bs = d2; best = m; } } if (best) return best; }
+  // flown by hand: the guns fire on the player's trigger at the player's target, the racks for the length of a volley
+  { const c = D.pd ? null : flown(s); if (c) { const t = c.t; if (!t || t.dead || !(D.kind === 'missile' ? c.volley > S.time : c.fire) || (D.breach && !bigHull(t))) return null;
+    const d = hyp(t.x - mx, t.y - my); return d < D.range && losClear(mx, my, t.x, t.y) && (D.arc >= PI || Math.abs(angDiff(base, Math.atan2(t.y - my, t.x - mx))) < D.arc + .3) ? t : null; } }
   const ot = orderTarget(s);
   if (ot && !ot.dead && !D.pd && !D.emp && !(D.breach && !bigHull(ot)) && ot.vis[s.team] && !ot.surrendered) {
     const d = hyp(ot.x - mx, ot.y - my);
@@ -928,11 +941,12 @@ function pickTarget(s, w, mx, my) {
 }
 // battle tempo: main guns and missile racks cycle this many times slower than their listed reload (point defence keeps its rate)
 export const TEMPO = 4.2;
+const CONN_TEMPO = 2.1; // the ship the player flies serves her guns twice as fast: they fire only on the trigger, and only at what is laid ahead
 function updWeapons(s, dt) {
   const ca = Math.cos(s.a), sa = Math.sin(s.a); const off = disabled(s); const st = s.def.static && s.team < 2;
   const gf0 = s.gf;
   for (const w of s.weapons) {
-    const D = w.def, gf = gf0 * (w.oy > .01 ? s.gS : w.oy < -.01 ? s.gP : (s.gP + s.gS) * .5); w.cd -= dt * gf * (w.km || 1) / (D.pd ? 1 : TEMPO); w.scan -= dt;
+    const D = w.def, gf = gf0 * (w.oy > .01 ? s.gS : w.oy < -.01 ? s.gP : (s.gP + s.gS) * .5); w.cd -= dt * gf * (w.km || 1) / (D.pd ? 1 : flown(s) ? CONN_TEMPO : TEMPO); w.scan -= dt;
     if (D.battery && s.burnT > S.time) { w.target = null; continue; } // burning flat out: the gun decks are secured
     if (s.cold || s.darkT > S.time) { w.target = null; continue; } // cold: every gun holds
     const mR = s.def.vr0 || s.r, mx = s.x + (ca * w.ox - sa * w.oy) * mR, my = s.y + (sa * w.ox + ca * w.oy) * mR; w.mx = mx; w.my = my;
