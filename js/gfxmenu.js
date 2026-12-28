@@ -27,6 +27,7 @@ const ROWS = [
   { k: 'sky', name: 'Milky Way', tip: 'The band of the galaxy behind the stars. Off leaves only the stars.', opts: [[0, 'Off'], [.5, 'Faint'], [1, 'Full']], get: () => S.gx.sky, set: v => { setGx('sky', v); setSky(v); } },
   { sec: 'Battle map' },
   { k: 'view', name: 'Fleet view', tip: 'How a battle is seen while you command the fleet. Low stands behind your line with the enemy ahead; North up is as low but keeps north at the top; High is the map from above, with every label. V shows the high map for as long as you want it.', opts: [['low', 'Low'], ['north', 'North up'], ['high', 'High']], get: () => S.gx.view, set: v => setGx('view', v) },
+  { k: 'zoom', name: 'Map to battle', tip: 'Zoom flies from the campaign map down into the battle and back up after it. Click, or press Space, to skip one. Cut goes straight there.', opts: [[true, 'Zoom'], [false, 'Cut']], get: () => S.gx.zoom, set: v => setGx('zoom', v) },
   { k: 'hull', name: 'Hull size', tip: 'How many times their true size ships are drawn. 1× is true scale: hulls are specks beside the worlds.',
     opts: HULL_STEPS.map(h => [h, h + '×']), get: () => S.hullX, set: v => { setHullX(v); if (S.gfxLabels) S.gfxLabels(); } },
   { k: 'bars', name: 'Health bars', tip: 'Bars over damaged ships as well as selected ones, or over selected ships only.', opts: [['auto', 'Damaged'], ['sel', 'Selected']], get: () => S.gx.bars, set: v => setGx('bars', v) },

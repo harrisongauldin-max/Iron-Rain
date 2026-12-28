@@ -10,7 +10,7 @@ import * as K from './camp.js';
 import * as PW from './planetwar.js';
 import { C } from './camp.js';
 import { toWorld, projectTo } from './cam.js';
-import { buildIcon, overlayAPI, portrait, hullPortrait, silhouette, fleetGlow, siegeFx, clashFx, surfaceFx } from './render.js';
+import { buildIcon, overlayAPI, portrait, hullPortrait, silhouette, fleetGlow, siegeFx, clashFx, surfaceFx, warmBattle, queueWarm } from './render.js';
 import { setupFactions } from './sim.js';
 import { fightBattle } from './battle.js';
 import * as GV from './groundview.js';
@@ -35,6 +35,7 @@ import { DEFS } from './data.js';
 import * as SV from './save.js';
 import * as TR from './trial.js';
 import * as PA from './parley.js';
+import * as ZM from './passage.js';
 import * as RV from './rivals.js';
 import * as BD from './bonds.js';
 import { faceSVG } from './faces.js';
@@ -342,7 +343,7 @@ function pick(sx, sy) {
 const STYLEK = { rep: 'rising', soc: 'core', rim: 'rim' }, NEUC = { main: '#9aa0a6', hi: '#c8ccd0', lo: '#2a2c30', d1: '#202124', d2: '#2c2e32' };
 function parade() {
   const out = [], rings = []; S.parade = out; V.rings = rings; if (!LAY || !C.on) return;
-  const t = performance.now() / 1000, me = C.player;
+  const t = performance.now() / 1000, me = C.player, pk = S.paradeK ?? 1; if (pk < .02) return; // on the way into a battle they go before it opens (passage.js)
   for (const id in C.worlds) {
     const P = LAY.pos[id], q = P2(P.x, P.y); if (!onScreen(q)) continue; const Rpx = P.r * q.k; if (Rpx < 16) continue;
     const here = C.fleets.filter(f => !f.transit && !f.engage && f.at === id && f.ships.length && (f.owner === me || vis(f) === 2));
@@ -355,7 +356,7 @@ function parade() {
       ships.forEach((s, i) => {
         const L = lenPx(s) / q.k, col3 = i % 3, rank = Math.floor(i / 3), ang = ph - dir * rank * lead * 1.25 / R - dir * (col3 === 1 ? lead * .45 / R : 0), r = R + (col3 - 1) * lead * .75;
         const tags = s.cls ? (TE.classSpec(fl.owner, s.cls) || {}).tags : '', spear = s.t === 'dread' && i === 0 && cmd && /Atalantia/.test(cmd.name);
-        out.push({ id: s.id, type: s.t, fac, col, lead: i === 0, x: P.x + Math.cos(ang) * r, y: P.y + Math.sin(ang) * r, a: ang + dir * Math.PI / 2, vr: L / 2.4, vt: (spear ? 'spear' : '') + (tags ? '|' + tags : '') });
+        out.push({ id: s.id, type: s.t, fac, col, lead: i === 0, x: P.x + Math.cos(ang) * r, y: P.y + Math.sin(ang) * r, a: ang + dir * Math.PI / 2, vr: L / 2.4 * pk, vt: (spear ? 'spear' : '') + (tags ? '|' + tags : '') });
       });
     });
   }
@@ -366,6 +367,7 @@ export function stratFrame(dt) {
   const k = V.keys, sp = 700 / S.cam.z * dt;
   if (!modalOpen()) { if (k.a || k.ArrowLeft) S.cam.x -= sp; if (k.d || k.ArrowRight) S.cam.x += sp; if (k.w || k.ArrowUp) S.cam.y -= sp; if (k.s || k.ArrowDown) S.cam.y += sp; }
   S.cam.x = clamp(S.cam.x, -45 * AU, 45 * AU); S.cam.y = clamp(S.cam.y, -45 * AU, 45 * AU);
+  ZM.mapTick(dt); warmBattle();
   if (V.dirty) { V.dirty = false; if (V.sel && V.sel.fl && !C.fleets.includes(V.sel.fl)) V.sel = null; K.checkObjectives(); drawTop(); drawObj(); drawInfo(); drawEnd(); drawFeed(); if (V.list) drawList(); if (V.tipEl && !document.contains(V.tipEl)) hideTip(); }
 }
 const refresh = () => { V.dirty = true; };
@@ -1449,8 +1451,13 @@ async function assaultBattle(fl) {
   const me = C.player, w = C.worlds[fl.at], W0 = { gun: w.gun, shield: w.shield, owner: w.owner };
   const cf = { world: w.id, att: me, def: w.owner, atts: [me], defs: [w.owner], withWorld: true, alone: true, assault: true, fleets: K.fleetsAt(w.id, me).map(f => f.id) };
   const snap = [cf.att, cf.def].map(o => K.cfFleets(cf, o).flatMap(f => f.ships.map(s => ({ s, o: f.owner, hp0: s.hp }))));
-  V.busy = true; try { const res = await fightBattle(cf); SL.battle('assault', cf, res); await battleResult(cf, res, snap, W0); await pendingUI(); } catch (e) { console.error(e); } V.busy = false;
+  V.busy = true; try { const res = await battleAt(cf); SL.battle('assault', cf, res); await battleResult(cf, res, snap, W0); await pendingUI(); } catch (e) { console.error(e); } V.busy = false;
   if (V.sel && V.sel.fl && !C.fleets.includes(V.sel.fl)) V.sel = { w: w.id }; refresh(); checkOver();
+}
+// from the map into a battle and back to it: the view flies the whole way (passage.js)
+async function battleAt(cf) {
+  const at = () => { const p = cf.space ? IN.locPos(cf.space.loc, LP) : LAY.pos[cf.world]; return { x: p.x, y: p.y, r: cf.space ? 0 : p.r }; };
+  try { await ZM.toBattle(at()); const res = await fightBattle(cf); await ZM.toMap(at()); return res; } catch (e) { ZM.abort(); throw e; }
 }
 // a hero's quest battle, offered when the mission is done
 async function questUI(qp) {
@@ -1461,12 +1468,13 @@ async function questUI(qp) {
     [['no', 'Stand down', '', 'The quest is given up: it fails'], ['auto', `Let the dice decide · ${Math.round(p * 100)}%`, '', 'Resolve it at once'], ['fight', 'Take command ▸', 'go', 'Fight it on the tactical map']], { cls: 'event wide' });
   if (v === 'fight') { const cf = QS.conflictOf(qp); if (!cf) { QS.outcome(qp, false); return; } const w = C.worlds[cf.world], W0 = { gun: w.gun, shield: w.shield, owner: w.owner };
     const snap = [cf.att, cf.def].map(o => K.cfFleets(cf, o).flatMap(f => f.ships.map(s => ({ s, o: f.owner, hp0: s.hp }))));
-    const res = await fightBattle(cf); SL.battle('quest', cf, res); await battleResult(cf, res, snap, W0); QS.outcome(qp, res.quest === 'won'); }
+    const res = await battleAt(cf); SL.battle('quest', cf, res); await battleResult(cf, res, snap, W0); QS.outcome(qp, res.quest === 'won'); }
   else if (v === 'auto') { const r = QS.autoQuest(qp); toastS(`${Q.title}: ${r.won ? 'it succeeds' : 'it fails'}`, r.won ? 'good' : 'bad'); }
   else QS.outcome(qp, false);
   refresh();
 }
 // ---------------------------------------------------------------- the end of a turn
+const mineOf = (cf, o) => (K.sideOf(cf, C.player) || [C.player]).includes(o) ? 0 : 1;
 const sideSum = (cf, o) => { const f = K.cfFleets(cf, o); return { n: f.reduce((a, x) => a + x.ships.length, 0), str: f.reduce((a, x) => a + K.fleetStr(x), 0) }; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // at the end of the turn: the enemy fleet moves the player can see, played back over a second and a half; the camera
@@ -1505,6 +1513,7 @@ async function endTurnUI() {
       const A0 = sideSum(cf, cf.att), D0 = sideSum(cf, cf.def);
       const myMobile = K.cfFleets(cf, me).some(f => f.ships.length);
       { const p = cf.space ? IN.locPos(cf.space.loc, LP) : LAY.pos[cf.world]; S.cam.x = p.x; S.cam.y = p.y; } S.cam.z = clamp(S.H * .035 / bodyOf(cf.world).r, Math.min(S.cam.z, 1e-3), .25);
+      if (myMobile && ZM.wanted()) queueWarm(K.BLOCS[me], (o => o === 'neu' ? null : K.BLOCS[o])(cf.att === me ? cf.def : cf.att), snap.flat().map(x => [mineOf(cf, x.o), x.s.t])); // the battle's hulls are built while the player reads the cards
       // talk before you shoot: when our ships meet theirs, the parley comes first (parley.js)
       let v = null, res = null;
       if (myMobile && PA.canParley(cf, me)) { const pr = await parleyUI(cf); res = pr.res || null; v = pr.v || null; }
@@ -1513,7 +1522,7 @@ async function endTurnUI() {
       if (v === 'prompt') v = await battlePrompt(cf, A0, D0);
       else if (!v) v = !myMobile ? (how = 'platforms', 'auto') : (await sureWin(cf)) ? (how = 'sure') : await battlePrompt(cf, A0, D0);
       if (v === 'withdraw') { res = { attWin: cf.att !== me, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, withdrew: true, space: cf.space }; K.afterBattle(res); }
-      else if (v === 'fight') { const t0 = Date.now(); res = await fightBattle(cf); SL.ev('fightSecs', { s: Math.round((Date.now() - t0) / 1000) }); }
+      else if (v === 'fight') { const t0 = Date.now(); res = await battleAt(cf); SL.ev('fightSecs', { s: Math.round((Date.now() - t0) / 1000) }); }
       else { res = K.autoResolve(cf); if (sfx && how !== 'platforms') sfx((res.attWin && cf.att === me) || (!res.attWin && cf.def === me) ? 'win' : 'loss'); } /* an auto-resolved fight has its own, lighter stinger (audio.js, A1 gap 2) */
       SL.battle(how || (v === 'withdraw' ? 'withdraw' : v === 'fight' ? 'fought' : 'auto'), cf, res);
       await battleResult(cf, res, snap, W0); await pendingUI();

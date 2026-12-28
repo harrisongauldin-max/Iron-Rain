@@ -23,7 +23,7 @@ import { generate, HI } from './planetgen.js';
 import { MAPS } from './planetwar.js';
 import { AU } from './solar.js';
 import * as RS from './rescue.js';
-import { FOV, FOV0, setFov, SE, CE, ELEV, AZ, setView, camDist, camOffset, screenAng, toWorld, projectTo, onScr, footprint } from './cam.js';
+import { FOV, FOV0, setFov, SE, CE, ELEV, ELEV0, AZ, setView, camDist, camOffset, screenAng, toWorld, projectTo, onScr, footprint } from './cam.js';
 export { toWorld, project } from './cam.js';
 
 let renderer, scene, camera, composer, bloomPass, ov, ctx, DPR = 1, ODPR = 1; // composer: the post-processing RenderPipeline; bloomPass: its bloom node
@@ -97,6 +97,7 @@ export const WINGS = []; let WF = 0; // wing icons drawn this frame, in screen p
 const MISSILE_X = 150; // missiles drawn this many times their real size
 const HAND0 = 3.5, HAND1 = 14; // icon to hull hand-off, in pixels of hull half-length
 const vrTrue = s => s.def.vr0 && !s.def.static ? s.def.vr0 * (S.hullX || HULL_REF) / HULL_REF : s.r;
+const growK = () => S.fly && S.mode === 'battle' ? Math.max(.001, S.fly.grow) : 1; // on the way in from the map, ships and platforms grow into the picture (passage.js)
 // how large a hull may be drawn before it runs into her neighbours': each pair shares the gap between them by size. Eased, so
 // a hull does not jump when a ship passes close
 let ROOM_T = 0;
@@ -107,7 +108,7 @@ function hullRoom() {
     s._room = s._room ? s._room + (m - s._room) * k : m; }
 }
 // the calm fleet view keeps a warship a ship at fleet distance: her hull never shrinks below a size you can read, in step with her class
-const vrOf = s => { const v = vrTrue(s); if (!S.calm || S.mode !== 'battle' || inPip || S.conn || s.def.static || s.def.fighter || s.def.shell || !s.def.vr0) return v;
+const vrOf = s => { const v = vrTrue(s) * growK(); if (!S.calm || S.mode !== 'battle' || inPip || S.conn || s.def.static || s.def.fighter || s.def.shell || !s.def.vr0) return v;
   const z = S.cam.z, k = clamp((z - .012) / .012, 0, 1); return k ? Math.max(v, Math.min(v * 24, s._room || 1e9, 54 * Math.min(1, Math.pow(z / .09, .55)) * Math.pow(s.def.vr0 / DEFS.dread.vr0, .38) / z) * k) : v; };
 const R0 = type => DEFS[type].r0 ?? DEFS[type].r; // a hull's detailing follows its class, not its hit circle
 const hullK = type => { const K = clamp(R0(type) * 2.4, 30, 400); return [K, Math.ceil(K * 2.9) + 8]; };
@@ -1228,9 +1229,46 @@ const GXF = () => { const g = S.gx || {}; return { weather: g.weather !== false,
 let lensT = 0;
 function lensTick() {
   const now = performance.now() / 1000, dt = Math.min(.1, now - (lensT || now)); lensT = now;
+  if (S.fly) return; // passage.js has the lens
   const want = S.follow && S.follow.shot ? S.follow.shot.fov : FOV0;
   if (Math.abs(want - FOV) < .01) { if (want !== FOV) setFov(want); return; }
   setFov(FOV + (want - FOV) * (1 - Math.exp(-4 * dt)));
+}
+// where the four layers of the sky sit: each slides by its own share of the camera's travel. On the way between the map and a
+// battle the travel is counted from the world being flown to, and the view's turning slides them too; whenever the way of
+// counting changes, the layers carry on from where they were
+const SKY = { key: '', at: new Float64Array(8), sh: new Float64Array(8), raw: new Float64Array(8) };
+function skyAt(u, side, a, b, c2, n) {
+  const f = S.fly || null, key = side + (f ? 'f' : ''), x = S.cam.x - (f ? f.x : 0), y = S.cam.y - (f ? f.y : 0), R = SKY.raw; let i = 0;
+  const lim = f ? .1 : 1, pr = S.H / (FOV0 * PI / 180), px = f ? -f.az * pr : 0, py = f ? (ELEV0 - f.el) * pr : 0;
+  for (const k of [a, b, c2, n]) { R[i++] = -x * k * lim + px; R[i++] = -y * k * lim + py; }
+  if (key !== SKY.key) { const go = f || SKY.key.endsWith('f'); for (i = 0; i < 8; i++) SKY.sh[i] = go ? SKY.at[i] - R[i] : 0; SKY.key = key; }
+  for (i = 0; i < 8; i++) SKY.at[i] = (R[i] + SKY.sh[i]) % 4096;
+  const A = SKY.at; u.o01.value.set(A[0] % 1024, A[1] % 1024, A[2] % 1024, A[3] % 1024); u.o2n.value.set(A[4] % 1024, A[5] % 1024, A[6], A[7]);
+}
+// a world's turn on its axis, and its clouds': the map and the battle run them on different clocks, so when the view flies
+// from one to the other the world keeps the face it had
+function spinAt(v, side, rot, cl) {
+  if (v.side !== side) { const go = S.fly && v.rr != null; v.dr = go ? v.rr - rot : 0; v.dc = go ? v.cc - cl : 0; v.side = side; }
+  v.rr = rot + v.dr; v.cc = cl + v.dc; v.mesh.rotation.y = v.face + v.rr;
+  if (v.clouds) { v.clouds.rotation.y = v.face + v.cc; v.mesh.material.uniforms.cloudOff.value = -(v.cc - v.rr) / TAU; }
+}
+// the battle's hulls, built and drawn once, unseen, while the battle screen is up, one class a frame: without this the first
+// frame of the battle would stop to do them all
+const WARM = [];
+export function queueWarm(pf, ef, list) { // list: [team, type]; ef null for a neutral foe
+  WARM.length = 0; const seen = new Set(); for (const [t, ty] of list) { const k = t + ty; if (seen.has(k) || !HAS_3D(ty)) continue; seen.add(k);
+    const fk = t === 0 ? pf : ef || (pf === 'core' ? 'rising' : 'core'), col = t === 0 ? FACTIONS[pf].col : !ef ? NEUTRAL_C : pf === ef ? FACTIONS[ef].alt : FACTIONS[ef].col; WARM.push([t, ty, fk, col]); }
+}
+export function warmBattle() {
+  if (!WARM.length || !S.orrery || S.fly) return; const [t, ty, fac, col] = WARM.shift();
+  try {
+    const H = buildHull(ty, fac, ''), M = mats3(ty, fac, col, '3:' + ty + ':' + t + ':' + fac), m = new THREE.Mesh(H.geo, M.n); m.castShadow = m.receiveShadow = true; m.scale.setScalar(1e-3 / S.cam.z); m.frustumCulled = false; scene.add(m);
+    const par = paradeG.visible; paradeG.visible = false; for (const q of Object.values(turretM)) { q.add(S.cam.x, S.cam.y, 0, 0, 1e-6, 1e-6, 1e-6, 0xffffff); q.end(); }
+    BL.light(true, new THREE.Vector3(-1, 0, 0), .8, _foc.set(0, 0, 0), clamp(camDist() * .5, 40, 6e3), scene.userData.hemi, 0);
+    if (composer && (S.bloom || preset().post)) composer.render(); else renderer.render(scene, camera); // the map is drawn over this in the same frame
+    BL.light(false); scene.remove(m); for (const q of Object.values(turretM)) q.end(); paradeG.visible = par;
+  } catch (e) { WARM.length = 0; console.warn('the battle could not be built ahead', e); }
 }
 function sceneFrame() {
   shipsG.visible = true; rocksG.visible = true;
@@ -1245,8 +1283,7 @@ function sceneFrame() {
   // sky parallax, as before
   const u = bgMesh.material.uniforms; u.res.value.set(S.W, S.H); SH.res.value.set(S.W, S.H); SH.time.value = performance.now() / 1000;
   const sp = [.02, .05, .1].map(k => k * Math.min(1, z * 2));
-  u.o01.value.set((-c.x * sp[0]) % 1024, (-c.y * sp[0]) % 1024, (-c.x * sp[1]) % 1024, (-c.y * sp[1]) % 1024);
-  u.o2n.value.set((-c.x * sp[2]) % 1024, (-c.y * sp[2]) % 1024, (-c.x * .04 * z) % 4096, (-c.y * .04 * z) % 4096);
+  skyAt(u, 'b', sp[0], sp[1], sp[2], .04 * z);
 
   // worlds
   if ((S.bodyVer || 0) !== bodyVerSeen) buildBodies();
@@ -1261,9 +1298,9 @@ function sceneFrame() {
     if (v.corona) { v.corona.position.set(x, 0, y); const cs = Math.max(b.r * 14, 300 / z); v.corona.scale.set(cs, cs, 1); v.corona.material.opacity = .4; }
     glintFor(v, x, y, b.r * z, z, onScr(b.x, b.y, 40));
     if (!vis) continue;
-    lodFor(v, b.r * z * DPR); v.g.position.set(x, 0, y); v.g.scale.setScalar(b.r); v.g.rotation.set(v.tilt, 0, 0); v.mesh.rotation.y = v.face + S.time * v.spin;
+    lodFor(v, b.r * z * DPR); v.g.position.set(x, 0, y); v.g.scale.setScalar(b.r); v.g.rotation.set(v.tilt, 0, 0); spinAt(v, 'b', S.time * v.spin, 1.3 + S.time * (v.spin + v.cspin));
     const EU = v.mesh.material.uniforms; if (EU.ecl) { const pb = b.kind === 'moon' ? BODIES[b.parent] : null; if (pb) { EU.ecl.value = eclipseK(b.x, b.y, pb.x, pb.y, pb.r, { x: sunP.x + O.x, z: sunP.z + O.y }); if (EU.ecl.value > 0) EU.eclCol.value.setRGB(...(pb.pal && pb.pal.atmo && !pb.gas ? [.45, .14, .08] : [.2, .2, .24])); } else EU.ecl.value = 0; }
-    if (v.clouds) { v.clouds.rotation.y = v.face + 1.3 + S.time * (v.spin + v.cspin); v.clouds.material.uniforms.sunPos.value.copy(sunP); v.mesh.material.uniforms.cloudOff.value = -(1.3 + S.time * v.cspin) / TAU; }
+    if (v.clouds) v.clouds.material.uniforms.sunPos.value.copy(sunP);
     if (v.extra) v.extra.rotation.y = v.face + S.time * v.spin;
     if (v.traffic) v.traffic.update(S.time);
     const U = v.mesh.material.uniforms; if (U.sunPos) U.sunPos.value.copy(sunP); if (U.C) { U.C.value.set(x, 0, y); U.pr.value = b.r; }
@@ -1438,8 +1475,7 @@ function renderOrrery(L) {
   O.x = c.x; O.y = c.y;
   camera.aspect = S.W / S.H; camera.near = d * .04; camera.far = d * 40; camera.position.set(0, d * SE, d * CE); camera.lookAt(0, 0, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   const u = bgMesh.material.uniforms; u.res.value.set(S.W, S.H); SH.res.value.set(S.W, S.H); SH.time.value = performance.now() / 1000;
-  u.o01.value.set((-c.x * .002 * z * 50) % 1024, (-c.y * .002 * z * 50) % 1024, (-c.x * .005 * z * 50) % 1024, (-c.y * .005 * z * 50) % 1024);
-  u.o2n.value.set((-c.x * .01 * z * 50) % 1024, (-c.y * .01 * z * 50) % 1024, (-c.x * .065 * z) % 4096, (-c.y * .065 * z) % 4096); u.nz.value = 1 + .1 * clamp(Math.log10(z * 1e4) / 2, -1, 1); // the nebula sits between the far stars and the near, and breathes with the zoom
+  skyAt(u, 'm', .1 * z, .25 * z, .5 * z, .065 * z); u.nz.value = 1 + .1 * clamp(Math.log10(z * 1e4) / 2, -1, 1); // the nebula sits between the far stars and the near, and breathes with the zoom
   if ((S.bodyVer || 0) !== bodyVerSeen) buildBodies();
   const sp = L.pos.sun, sunP = new THREE.Vector3(sp.x - O.x, 0, sp.y - O.y); scene.userData.sun.position.copy(sunP);
   for (const v of bodyVis) {
@@ -1450,8 +1486,8 @@ function renderOrrery(L) {
     glintFor(v, x, y, P.r * z, z, onScr(P.x, P.y, 40));
     if (!vis) continue;
     const b = v.b, par = P.parent ? L.pos[P.parent] : null, rot = par ? Math.atan2(par.x - P.x, par.y - P.y) + .35 + moonSpin() : spinPhase(b, L, bodyVis.indexOf(v)); // a moon keeps (roughly) one face to its parent
-    lodFor(v, P.r * z * DPR); v.g.position.set(x, 0, y); v.g.scale.setScalar(P.r); v.g.rotation.set(v.tilt, 0, 0); v.mesh.rotation.y = v.face + rot;
-    if (v.clouds) { v.clouds.rotation.y = v.face + 1.3 + rot + performance.now() / 1000 * v.cspin * 3; v.clouds.material.uniforms.sunPos.value.copy(sunP); v.mesh.material.uniforms.cloudOff.value = -(1.3 + performance.now() / 1000 * v.cspin * 3) / TAU; }
+    lodFor(v, P.r * z * DPR); v.g.position.set(x, 0, y); v.g.scale.setScalar(P.r); v.g.rotation.set(v.tilt, 0, 0); spinAt(v, 'm', rot, 1.3 + rot + performance.now() / 1000 * v.cspin * 3);
+    if (v.clouds) v.clouds.material.uniforms.sunPos.value.copy(sunP);
     const EU = v.mesh.material.uniforms; if (EU.ecl) { if (par) { const k = eclipseK(P.x, P.y, par.x, par.y, par.r, { x: sp.x, z: sp.y }), pv = bodyVis.find(q => q.b.id === P.parent); EU.ecl.value = k; if (k > 0) EU.eclCol.value.setRGB(...(pv && pv.b.pal && pv.b.pal.atmo && !pv.b.gas ? [.45, .14, .08] : [.2, .2, .24])); } else EU.ecl.value = 0; }
     if (v.extra) v.extra.rotation.y = v.face;
     const U = v.mesh.material.uniforms; if (U.sunPos) U.sunPos.value.copy(sunP); if (U.C) { U.C.value.set(x, 0, y); U.pr.value = P.r; }
@@ -1483,7 +1519,7 @@ function ring(L, x, y, r, reach) {
   let a0 = 0, a1 = TAU;
   if (reach < r * .5) { const mid = Math.atan2(c.y - y, c.x - x), half = Math.min(PI, reach / Math.max(1, dc - reach * .99) * 1.2 + .02); a0 = mid - half; a1 = mid + half; }
   const n = 160, A = L.a, Qa = L.q, Al = L.al; if ((L.n + n) * 12 > A.length) return;
-  const fade = clamp((r * c.z - 10) / 60, .2, 1); // a small orbit on the screen fades, so the crowded middle never burns white
+  const fade = clamp((r * c.z - 10) / 60, .2, 1) * (S.fly && S.mode === 'battle' ? clamp((ELEV - .14) / .3, 0, 1) : 1); // a small orbit on the screen fades, so the crowded middle never burns white
   let lx = x + Math.cos(a0) * r - O.x, ly = y + Math.sin(a0) * r - O.y;
   for (let i = 1; i <= n; i++) { const a = a0 + (a1 - a0) * i / n, nx = x + Math.cos(a) * r - O.x, ny = y + Math.sin(a) * r - O.y, o = L.n * 12, o4 = L.n * 4;
     Al[o4] = Al[o4 + 1] = Al[o4 + 2] = Al[o4 + 3] = fade;
@@ -1876,9 +1912,9 @@ function structure(s, z) {
   if (!v || v.team !== s.team || v.dead !== s.derelict) { if (v) shipsG.remove(v.g); v = buildStruct(s); structVis.set(s.id, v); }
   const on = onScr(s.x, s.y, s.r * z * 2.5 + 30) && s.r * z > .8; v.g.visible = on; if (!on) return;
   if (v.g.userData.upd) v.g.userData.upd(S.time);
-  v.g.position.set(s.x - O.x, 0, s.y - O.y); v.g.rotation.y = -s.a; v.g.scale.setScalar(s.r);
+  v.g.position.set(s.x - O.x, 0, s.y - O.y); v.g.rotation.y = -s.a; v.g.scale.setScalar(s.r * growK());
   if (!v.dead) v.blink.forEach((m, i) => { m.visible = s.type === 'shieldplat' || (S.time + i * .25) % 2 < 1.3; if (s.type === 'shieldplat') m.scale.setScalar(.92 + .08 * Math.sin(S.time * 3)); });
-  turrets(s, z, v.top * s.r);
+  if (growK() > .98) turrets(s, z, v.top * s.r);
 }
 
 // ---------------------------------------------------------------- overlay: shields, shockwaves, nuke marks (additive)

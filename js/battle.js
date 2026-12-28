@@ -34,6 +34,7 @@ import * as SNS from './sensors.js';
 import * as CQ from './conquest.js';
 import * as QS from './quests.js';
 import * as SC from './scenario.js';
+import * as ZM from './passage.js';
 import { music, sfx } from './audio.js';
 import { projectTo, setView, calmEl, ELEV, ELEV0, AZ } from './cam.js';
 const FF_X = 12;
@@ -93,7 +94,7 @@ export function fightBattle(cf) {
     S.fireLong = [true, null]; /* U8: our guns open at their full reach, as the enemy's do unless its doctrine is patient or dark (holding to effective range while the enemy fired long lost the even fight: tests/mirror.py); O holds them; the enemy's doctrine decides for it */
     S.stepCap = 16; S.mode = 'battle'; S.aiHook = battleAI; S.gameState = 'play'; S.paused = true; S.speed = 1; S.aiNukeT = 30; B.deploy = true;
     document.body.classList.add('battle', 'paused');
-    buildUI(); buildBar();
+    buildUI(); buildBar(); ZM.arrive(bodyOf(bw)); /* the map's view flies on into the opening shot */
   });
 }
 
@@ -111,7 +112,8 @@ const strength = t => S.ships.reduce((a, s) => a + (s.team === t && !s.dead && !
 // called every frame while a campaign battle runs
 export function battleTick(dt) {
   if (!B) return;
-  if (B.deploy && !S.paused) { B.deploy = false; OPS.begin(); SC.begin(); updBar(); viewSide(); viewMode(); frameFleets(); }
+  if (ZM.tick(dt) || !B) return; /* the view is on its way back to the map */
+  if (B.deploy && !S.paused) { ZM.stop(); B.deploy = false; OPS.begin(); SC.begin(); updBar(); viewSide(); viewMode(); frameFleets(); }
   if (!B.deploy && B.camAuto && (B.camT = (B.camT || 0) - dt) <= 0) { B.camT = .5; keepFleetsInView(); }
   music(B.endT != null ? .2 : TC.T.contact ? 1 : .35);
   if (S.selection.length && S.selection.some(s => s.ally)) { const a = S.selection.find(s => s.ally); S.selection = S.selection.filter(s => !s.ally); if (!S.selection.length) S.inspect = a; } /* allied hulls take no orders from us */
@@ -126,7 +128,7 @@ export function battleTick(dt) {
   if (B.skip) { if (TC.T.contact || B.endT != null) { B.skip = false; S.stepCap = 16; if (S.speed > 12) S.speed = 1; const el = $('bSkip'); if (el) el.classList.add('hide'); } else { { const t0 = performance.now(); let n = 0; while (performance.now() - t0 < 28) { simUpdate(1 / 12); if (++n % 6 === 0 && TC.closest() < 16000) break; } } /* big steps, as many as a frame allows: nobody is in reach yet */ const g = TC.T.gap || 0; if (B.skipG == null || g < B.skipG - 500) { B.skipG = g; B.skipT = S.time; } else if (S.time - B.skipT > 60) { B.skip = false; S.stepCap = 16; toast('Nobody is closing: give the fleet its orders (X advances), then skip', 'prompt', null, true); } } }
   if (S.time >= B.tlT) { B.tlT = S.time + 2; B.timeline.push([Math.round(S.time), Math.round(strength(0)), Math.round(strength(1)), countOf(0), countOf(1)]); } /* strength over time, for the after-action report */ resTick(); rainTick(); RS.tick(); MO.tick(TC.T.engaged, [0, 1].map(t => B.res.some(r => r.team === t && !r.done))); TRN.tick();
   if (S.time >= (B.opT || 0)) { B.opT = S.time + 1; const r = OPS.tick(clockT()); if (r && B.endT == null && B.diseng == null) { B.result = r; B.endT = 2.5; const good = (r.attWin && B.attTeam === 0) || (!r.attWin && B.defTeam === 0); toast(r.msg || `${bodyOf(B.cf.world).name} holds: the assault breaks off`, good ? 'good' : 'bad', null, true); } }
-  if (B.endT != null) { if (!B.aarShown) { B.aarShown = true; RS.settle(holderOf(B.result)); B.endT = B.cf.custom ? 1e9 : Math.max(B.endT, 8); /* a custom battle waits for the player's word */ showAAR(B.result); } B.endT -= dt; if (B.endT <= 0) finish(B.result); return; }
+  if (B.endT != null) { if (!B.aarShown) { B.aarShown = true; RS.settle(holderOf(B.result)); B.endT = B.cf.custom ? 1e9 : Math.max(B.endT, 8); /* a custom battle waits for the player's word */ showAAR(B.result); } B.endT -= dt; if (B.endT <= 0) leave(B.result); return; }
   if ((B.ui = (B.ui || 0) - dt) <= 0) { B.ui = .25; updBar(); }
   if (B.diseng != null) {
     // breaking contact: the fleet burns away from the enemy; whatever survives the burn gets clear
@@ -250,6 +252,12 @@ function writeBack(r0) {
   return captured;
 }
 const subOf = s => s.sub ? Object.fromEntries(Object.entries(s.sub).map(([k, v]) => [k, Math.round(v * 100) / 100])) : undefined;
+// back to the map: the view climbs away from the field first (passage.js)
+function leave(r) {
+  if (B.cf.custom) return finish(r);
+  HM.give(null); S.selection = []; S.inspect = null; if (S.pip) S.pip.on = false; const el = $('baar'); if (el) el.classList.add('hide');
+  ZM.depart(bodyOf(B.bw), () => finish(r));
+}
 function finish(r) {
   if (B.cf.custom) return finishCustom(r);
   const { cf, attTeam } = B, w = C.worlds[cf.world];

@@ -1717,3 +1717,7 @@ body.battle.calm #top{background:none;border-color:transparent}
 body.battle.calm #top>*:not(#bban),body.battle.calm #bbar{opacity:.5;transition:opacity .2s}body.battle.calm #top:hover>*,body.battle.calm #bbar:hover{opacity:1}
 body.battle.calm :is(#log,#grpp,#mini){background:none;border-color:transparent;box-shadow:none;opacity:.55;transition:opacity .2s}body.battle.calm :is(#log,#grpp,#mini):hover{opacity:1;background:rgba(6,8,12,.85)}
 body.battle.calm #mini{width:150px;height:150px}
+
+/* between the map and a battle (js/passage.js): only the scene is on the screen */
+body.passage>*:not(#c):not(#ov){opacity:0!important;pointer-events:none!important;transition:opacity .3s!important}
+body.passed>*:not(#c):not(#ov){transition:opacity .5s!important}

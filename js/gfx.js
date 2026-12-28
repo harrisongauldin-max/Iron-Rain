@@ -10,7 +10,7 @@ export const PRESETS = {
 export const QUALITY_ORDER = ['standard', 'high', 'ultra'];
 // The player's own settings on top of the preset (the graphics menu). For the four the preset sets (resolution,
 // anti-aliasing, world maps, effects), null means "the preset's"; the rest are switches the presets leave alone.
-export const GX_DEF = { res: null, aa: null, planet: null, fx: null, bloomK: 1, plumes: true, glare: true, ripples: true, sky: 1, bars: 'auto', labels: 'full', view: 'low' };
+export const GX_DEF = { res: null, aa: null, planet: null, fx: null, bloomK: 1, plumes: true, glare: true, ripples: true, sky: 1, bars: 'auto', labels: 'full', view: 'low', zoom: true };
 export const PLANET_STEPS = { low: {}, high: { big: 2048, small: 2048 }, ultra: { big: 4096, small: 2048 } };
 // Hull size: how many times their true size ships are drawn next to the worlds. 1 = true scale.
 export const HULL_STEPS = [1, 10, 20, 30, 40, 50];

@@ -1,4 +1,5 @@
 import * as SV from './salvo.js';
+import * as ZM from './passage.js';
 import { S } from './state.js';
 import { WORLD, BODIES } from './data.js';
 import { clamp, hyp } from './util.js';
@@ -47,7 +48,7 @@ export function openingShot(ships, world) {
   const L = ships.filter(s => !s.dead && !s.offField && !s.def.static && !s.def.fighter && !s.def.shell); if (!L.length || !world || !world.r) return;
   const f = L.reduce((a, b) => (b.def.vr0 || b.r) > (a.def.vr0 || a.r) ? b : a), vr = f.def.vr0 ? f.def.vr0 * (S.hullX || 30) / 30 : f.r;
   const v = composeOpening(f.x, f.y, vr, world.x, world.y, world.r);
-  S.follow = { x: v.x, y: v.y, title: 'THE OPENING', shot: { fov: v.fov } }; S.followW = null; S.dirShot = null; FV.el = v.el; FV.az = v.az;
+  S.follow = { x: v.x, y: v.y, title: 'THE OPENING', shot: { fov: v.fov, el: v.el, az: v.az } }; S.followW = null; S.dirShot = null; FV.el = v.el; FV.az = v.az;
   S.cam.x = v.x; S.cam.y = v.y; S.cam.z = v.z;
 }
 S.camReset = () => { S.follow = null; S.followW = null; S.dirShot = null; setView(ELEV0, 0); };
@@ -231,6 +232,7 @@ export function initInput(cv, mm) {
 }
 export function camUpdate(dt) {
   SV.tick(); // the salvo forecasts, a slice a frame
+  if (ZM.fly()) return; // on the way from the map, or back to it
   if (S.conn) { S.conn.cam(dt); if (S.conn) return; } // a ship is flown by hand: the camera is hers (helm.js)
   const sp = 900 / S.cam.z * dt, c = S.cam, M = S.mouse, x0 = c.x, y0 = c.y;
   // the follow camera rides with its ship (and on with her wreck); the view eases down to it and back up after
