@@ -5,7 +5,8 @@ import { C, note } from './camp.js';
 
 export const RANKS = ['', 'Blooded', 'Veteran', 'Scarred'];
 const MAX = 12; // a navy keeps the best dozen together; the rest go back to the depots as ordinary hands
-export const isVet = r => !!r && ((r.rank || 0) >= 2 || !!r.crewName);
+// a crew worth saving by name: one that has earned a rank, or taken a name, or come through three battles
+export const isVet = r => !!r && ((r.rank || 0) >= 1 || !!r.crewName || (r.battles || 0) >= 3);
 export const crewOf = (r, name, n) => ({ ship: r.name || name, crewName: r.crewName || null, rank: Math.max(1, r.rank || 0), honours: r.honours || 0, n: Math.round(n || 0) });
 export const nameOf = v => v.crewName || `the crew of the ${v.ship}`;
 export const cap = t => t.charAt(0).toUpperCase() + t.slice(1);

@@ -16,13 +16,13 @@ SET = r"""async () => { const S = window.__IR.S, T = await import('./js/tactics.
   const c = t => S.cmdrs.find(k => k.team === t && k.state === 'aboard' && !k.ally); window.__c = [c(0), c(1)];
   return { ours: c(0) && c(0).name, theirs: c(1) && c(1).name }; }"""
 PLAY = r"""async () => { const S = window.__IR.S, RS = await import('./js/rescue.js'), bt = await import('./js/battle.js'), o = {}, [us] = window.__c, foe = S.ships.find(s => s.team === 1 && RS.fits(s) && !s.cmdr);
-  const flag = us.ship, vet = S.ships.find(s => s.team === 0 && RS.fits(s) && s !== flag && s.campRef); for (const s of S.ships) if (s !== flag) { s.x += 9e4; }
+  const flag = us.ship, vet = S.ships.find(s => s.team === 0 && RS.fits(s) && s !== flag && s.campRef && !s.def.cmd); for (const s of S.ships) if (s !== flag) { s.x += 9e4; }
   window.__kill(flag); const p = RS.podOf(us); o.pod = us.state === 'pod' && !!p && RS.loose().length; window.__P = p; window.__wait(1); o.still = !p.ship;
-  const s = RS.send(p); o.sent = !!s && s.order.pod === p && !s.def.fighter; window.__near(s, p); window.__wait(5); o.aboard = p.ship === s && us.state === 'pod';
+  const s = RS.send(p, S.ships.filter(x => x !== vet)); o.sent = !!s && s.order.pod === p && !s.def.fighter; window.__near(s, p); window.__wait(5); o.aboard = p.ship === s && us.state === 'pod';
   window.__kill(s); o.again = !p.ship && us.state === 'pod'; const q = [p.x, p.y]; window.__wait(20); const d = Math.hypot(p.x - q[0], p.y - q[1]); o.stops = Math.round(d); const v = Math.hypot(p.vx, p.vy); o.v = Math.round(v);
   window.__near(foe, p); window.__wait(5); o.taken = us.state === 'captured' && us.heldBy === 1; foe.x += 9e4; window.__kill(foe); o.freed = us.state === 'pod' && !p.ship;
   // a veteran crew of ours, and one of theirs
-  vet.campRef.rank = 2; vet.campRef.name = 'Lantern'; const fv = S.ships.find(x => x.team === 1 && !x.dead && RS.fits(x) && !x.cmdr && x.campRef); fv.campRef.rank = 3; fv.rank = 3; window.__kill(vet.dead ? S.ships.find(x => x.team === 0 && !x.dead && RS.fits(x)) : vet); window.__kill(fv); o.crews = RS.R.pods.filter(x => x.crew).map(x => [x.team, x.crew.rank, x.crew.n > 0]);
+  vet.campRef.rank = 2; vet.campRef.name = 'Lantern'; const fv = S.ships.find(x => x.team === 1 && !x.dead && RS.fits(x) && !x.cmdr && x.campRef); fv.campRef.rank = 3; fv.rank = 3; window.__kill(vet); vet.killKind = 'blast'; /* too far gone to tow home: her crew would be back aboard */ window.__kill(fv); o.crews = RS.R.pods.filter(x => x.crew).map(x => [x.team, x.crew.rank, x.crew.n > 0]);
   return o; }"""
 
 async def main():
@@ -57,7 +57,7 @@ async def main():
         q = await pg.query_selector('#smodal:not(.hide) [data-m=press]'); ok(bool(q), 'we are asked what becomes of their veterans'); await shot('rs-prisoners')
         if q: await q.click(); await pg.wait_for_timeout(500)
         r = await pg.evaluate(r"""async()=>{const C=window.__CAMP.C,VT=await import('./js/veterans.js'),K=window.__CAMP.K,me=C.player,n=VT.waiting(me).length,top=VT.waiting(me)[0].rank,s=K.newShip('frigate'); VT.berth(me,s,'Frigate'); const left=VT.waiting(me).length;
-          C.crews.soc=[]; const out=[]; for(let i=0;i<200;i++) VT.lost('soc',{rank:2},'Frigate',300,false,out); let kept=0; for(let i=0;i<200;i++) kept+=!!VT.lost('soc',{rank:2},'Frigate',300,true,null); return {n,left,rank:s.rank,top,out:out.length,kept,wait:VT.waiting('soc').length,raw:VT.lost('soc',{rank:1},'Frigate',300,true)}}""")
+          C.crews.soc=[]; const out=[]; for(let i=0;i<200;i++) VT.lost('soc',{rank:2},'Frigate',300,false,out); let kept=0; for(let i=0;i<200;i++) kept+=!!VT.lost('soc',{rank:2},'Frigate',300,true,null); return {n,left,rank:s.rank,top,out:out.length,kept,wait:VT.waiting('soc').length,raw:VT.lost('soc',{rank:0},'Frigate',300,true)}}""")
         ok(r['n'] >= 2, 'pressed, they join the crews waiting', r['n']); ok(r['left'] == r['n'] - 1 and r['rank'] == r['top'], 'the best of them takes over the next hull', r)
         ok(70 < r['out'] < 150 and 70 < r['kept'] < 150 and r['wait'] == 12 and r['raw'] is None, 'left to the dice, about half get away')
         w = await pg.evaluate("()=>{const K=window.__CAMP.K,C=window.__CAMP.C; for(let t=0;t<12&&!C.over;t++){for(const c of K.endTurn()) K.autoResolve(c); K.finishTurn();} return [C.turn, Object.fromEntries(Object.entries(C.crews||{}).map(([k,v])=>[k,v.length]))]}"); ok(w[0] >= 12, 'twelve more weeks run', w)

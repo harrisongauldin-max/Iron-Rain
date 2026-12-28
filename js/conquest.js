@@ -98,6 +98,7 @@ export function onStruck(p) {
   if (!p || !(p.n || (p.vets && p.vets.length))) return;
   if (human(p.by)) { const q = C.crewPend; // two battles in one week: one question for each enemy
     if (q && q.foe === p.foe) { q.n += p.n; q.crew += p.crew; q.ids = (q.ids || []).concat(p.ids || []); q.vets = (q.vets || []).concat(p.vets || []); return; }
+    if (!p.n && !p.vets.some(v => v.rank >= 2)) { applyCrews(p, 'ransom'); return; } // a few blooded hands and no ships: ransomed as a matter of course
     if (q) applyCrews(q, 'ransom'); C.crewPend = p; return; }
   const D = RU.docOf(p.by); applyCrews(p, D.crews || 'press');
 }
