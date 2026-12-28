@@ -325,7 +325,7 @@ function draw(g, label, z, px) {
   // the ship you have selected, as Battlefleet Gothic shows her: her shield halves as arcs (bright when strong,
   // red when down) and, off the tactical overlay, her broadside arcs out to effective range
   // the same arcs on an enemy ship under the cursor or in the inspector, and on any of ours that has just lost a half
-  { const L0 = S.selection.filter(o => o.team === 0 && !o.dead && !o.def.static && !o.def.fighter), L = L0.length <= 3 ? L0.slice() : [];
+  if (!S.calm || S.selection.length || S.hover || S.inspect) { const L0 = S.selection.filter(o => o.team === 0 && !o.dead && !o.def.static && !o.def.fighter), L = L0.length <= 3 ? L0.slice() : [];
     for (const o of [S.hover, S.inspect]) if (o && !o.dead && o.sub && o.def.shield && !o.def.static && !L.includes(o) && (o.team === 0 || !o.vis || o.vis[0])) L.push(o);
     for (const o of S.ships) if (o.team === 0 && o.sub && o.def.cmd && !o.dead && !L.includes(o) && L.length < 6 && Math.max(o.downP || -99, o.downS || -99) > S.time - 8 && o.sh > .5) L.push(o);
     for (const o of L) {
@@ -333,7 +333,7 @@ function draw(g, label, z, px) {
       if (o.def.shield && o.sub) { const mx = shMax(o) / 2 || 1, Rr = Math.max(o.r * 2.3, 34 * px);
         for (const [side, v] of [[1, o.shS || 0], [-1, o.shP || 0]]) { const f = Math.max(0, Math.min(1, v / mx)), a0 = o.a + side * .18, a1 = o.a + side * (Math.PI - .18), lo = Math.min(a0, a1), hi = Math.max(a0, a1);
           g.moveTo(o.x + Math.cos(lo) * Rr, o.y + Math.sin(lo) * Rr); g.arc(o.x, o.y, Rr, lo, hi); g.stroke({ width: 3 * px, color: f <= .02 ? 0xff4b3e : f < .35 ? 0xff9a3c : 0x5ab8ff, alpha: f <= .02 ? .75 : .35 + .5 * f }); } }
-      if (!T.tac && o.def.broadside && L.length === 1 && o.team === 0) { const BR = batteryRange(o) || mainRange(o), bw = o.weapons.find(w => w.def.battery), half = bw ? bw.def.arc : .87;
+      if (!T.tac && o.def.broadside && L.length === 1 && o.team === 0 && (!S.calm || L0.length)) { const BR = batteryRange(o) || mainRange(o), bw = o.weapons.find(w => w.def.battery), half = bw ? bw.def.arc : .87;
         for (const side of [1, -1]) { const a0 = o.a + side * Math.PI / 2 - half, a1 = o.a + side * Math.PI / 2 + half;
           g.moveTo(o.x, o.y); g.arc(o.x, o.y, BR, a0, a1); g.lineTo(o.x, o.y); g.fill({ color: 0x3ddc84, alpha: .035 }); g.moveTo(o.x + Math.cos(a0) * BR, o.y + Math.sin(a0) * BR); g.arc(o.x, o.y, BR, a0, a1); g.stroke({ width: 1.1 * px, color: 0x3ddc84, alpha: .3 }); } }
     } }
@@ -357,7 +357,7 @@ function draw(g, label, z, px) {
 const plural = (n, d) => n > 1 ? (d.name.endsWith('s') ? d.name : d.name + 's') : d.name;
 const shortC = t => t.split(/[:·]/)[0].trim();
 function enemyTags(label, z, px) {
-  if (z < .0035 || S.mode !== 'battle') return;
+  if (z < .0035 || S.mode !== 'battle' || S.calm && !T.tac) return;
   if (!T.tagT || S.time - T.tagT > .5 || T.tagZ !== z) { T.tagT = S.time; T.tagZ = z;
     const L = S.ships.filter(s => s.team === 1 && armedShip(s) && s.vis && s.vis[0]), R = Math.max(4000, 120 / z), cl = [];
     for (const s of L) { let c = cl.find(c => hyp(c.x / c.n - s.x, c.y / c.n - s.y) < R); if (!c) cl.push(c = { x: 0, y: 0, n: 0, by: {}, v: {}, L: [] }); c.x += s.x; c.y += s.y; c.n++; c.L.push(s); c.by[s.type] = (c.by[s.type] || 0) + 1; c.v[s.type] = (c.v[s.type] || 0) + (s.def.value || 50); }

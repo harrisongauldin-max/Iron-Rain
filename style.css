@@ -1707,3 +1707,9 @@ body.conn #conn .cpan{gap:12px;padding:7px 14px;background:rgba(6,7,11,.6);borde
 .bdrow>div{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:1px 10px;font-size:12px}.bdrow b{font-family:var(--serif);font-weight:500}.bdrow b:last-of-type{text-align:right;grid-row:1;grid-column:2}.bdrow i{font-style:normal;grid-column:1/-1;text-align:center;font-size:11px;color:#9be8a8}.bdrow.rival i,.bdrow.feud i{color:#ff8a7a}.bdrow span{grid-column:1/-1;text-align:center;font-size:11px;color:var(--dim)}.bdrow svg{flex:none}
 .bdfaces{display:flex;justify-content:center;gap:40px;margin:4px 0 12px}.bdfaces>div{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px}.bdfaces b{font-family:var(--serif)}.bdfaces span{color:var(--dim);font-size:11px}
 @media (max-width:900px){.bdcols{grid-template-columns:1fr}}
+
+/* the calm fleet view: the field first, the instruments at the edges and faint until the mouse goes to them */
+body.battle.calm #top{background:none;border-color:transparent}
+body.battle.calm #top>*:not(#bban),body.battle.calm #bbar{opacity:.35;transition:opacity .2s}body.battle.calm #top:hover>*,body.battle.calm #bbar:hover{opacity:1}
+body.battle.calm :is(#log,#grpp,#mini){background:none;border-color:transparent;box-shadow:none;opacity:.55;transition:opacity .2s}body.battle.calm :is(#log,#grpp,#mini):hover{opacity:1;background:rgba(6,8,12,.85)}
+body.battle.calm #mini{width:150px;height:150px}

@@ -137,7 +137,7 @@ export function draw(g, label, z, px) {
   if (TR.kind === 'mines') {
     g.ground();
     for (const m of TR.mines) { if (!m.seen || m.n <= 0) continue; g.dashed(m.x, m.y, m.r, 70, 60); g.stroke({ width: 1.3 * px, color: TR.defTeam === 0 ? 0x8fd3ff : 0xff6a5a, alpha: .55 });
-      if (m.r * z > 14) { projectTo(Q, m.x, m.y); if (Q.ok) label(`MINES · ${m.n}`, Q.x, Q.y, TR.defTeam === 0 ? 0x8fd3ff : 0xff8a7a, false, true); } }
+      if (m.r * z > 14 && !(S.calm && S.mode === 'battle' && !S.selection.length)) { projectTo(Q, m.x, m.y); if (Q.ok) label(`MINES · ${m.n}`, Q.x, Q.y, TR.defTeam === 0 ? 0x8fd3ff : 0xff8a7a, false, true); } }
   }
   if (TR.kind === 'radiation') { g.ground(); g.circle(b.x, b.y, b.r + 30000).stroke({ width: 1 * px, color: 0x9be8a8, alpha: .08 }); }
 }

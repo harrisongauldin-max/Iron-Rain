@@ -96,7 +96,10 @@ function hullPath(g, pts, k) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.l
 export const WINGS = []; let WF = 0; // wing icons drawn this frame, in screen pixels, for picking
 const MISSILE_X = 150; // missiles drawn this many times their real size
 const HAND0 = 3.5, HAND1 = 14; // icon to hull hand-off, in pixels of hull half-length
-const vrOf = s => s.def.vr0 && !s.def.static ? s.def.vr0 * (S.hullX || HULL_REF) / HULL_REF : s.r;
+const vrTrue = s => s.def.vr0 && !s.def.static ? s.def.vr0 * (S.hullX || HULL_REF) / HULL_REF : s.r;
+// the calm fleet view keeps a warship a ship at fleet distance: her hull never shrinks below a size you can read, in step with her class
+const vrOf = s => { const v = vrTrue(s); if (!S.calm || S.mode !== 'battle' || inPip || S.conn || s.def.static || s.def.fighter || s.def.shell || !s.def.vr0) return v;
+  const z = S.cam.z, k = clamp((z - .02) / .04, 0, 1); return k ? Math.max(v, Math.min(v * 24, 54 * Math.pow(s.def.vr0 / DEFS.dread.vr0, .38) / z) * k) : v; };
 const R0 = type => DEFS[type].r0 ?? DEFS[type].r; // a hull's detailing follows its class, not its hit circle
 const hullK = type => { const K = clamp(R0(type) * 2.4, 30, 400); return [K, Math.ceil(K * 2.9) + 8]; };
 // the deck plating: the old top-down art, now laid over the top face of an extruded hull. A second canvas holds
@@ -1263,7 +1266,7 @@ function sceneFrame() {
   // orbits and the Belt, only the arcs near the screen
   const fpz = footprint(); let reach = 0; for (const [wx, wy] of fpz) reach = Math.max(reach, hyp(wx - c.x, wy - c.y)); reach *= 1.15;
   for (const L of orbitL) L.n = 0;
-  if (ELEV > .12 && !S.conn) { // seen almost edge-on (the opening shot) an orbit is a line through the world: none drawn
+  if (ELEV > .12 && !S.conn && !(S.calm && S.mode === 'battle')) { // seen almost edge-on (the opening shot) an orbit is a line through the world: none drawn
   if (z < .002) for (let i = 0; i <= 6; i++) ring(orbitL[2], 0, 0, (2.15 + i * .2) * 4e6, reach);
   for (const b of BODIES) {
     if (b.kind === 'planet') ring(orbitL[0], 0, 0, hyp(b.x, b.y), reach);
@@ -1300,7 +1303,7 @@ function sceneFrame() {
     v.g.visible = on && !iconMode;
     if (!on) continue;
     const dark = disabled(s);
-    s._ia = vz < HAND0 ? 1 : vz < HAND1 ? 1 - (vz - HAND0) / (HAND1 - HAND0) : 0;
+    s._ia = vz < HAND0 ? 1 : vr > vrTrue(s) * 1.01 ? 0 : vz < HAND1 ? 1 - (vz - HAND0) / (HAND1 - HAND0) : 0;
     if (s._ia > 0) icons.push(s);
     if (iconMode) continue;
     // banking, attitude and side thrusters, recoil, hits and damage: shipFx, once a frame (the action window shares the hull)
@@ -1940,6 +1943,7 @@ function drawOverlay(z, px, icons) {
     const marks = w ? (att ? ' ⚔' : '') + (S.ships.some(s => s.world === b.id && s.def.producer && !s.dead && s.team === own && own >= 0) ? ' ⚒' : '') + ((S.halt && S.halt[b.id] > S.time) || (own >= 0 && S.food && S.food[own] < 0) ? ' ⚠' : '') : '';
     let ly = b.kind === 'star' ? Y - Math.max(rs * 1.05, 52) : Y + Math.max(rs * 1.1, rr + 3) + 6;
     if (ly > S.H - 30 && Y < S.H) ly = Math.max(Y + 20, S.H - 120); // a world bigger than the screen keeps its name in view
+    if (S.calm && S.mode === 'battle' && rs > 60) continue; // a world this big on the screen needs no name
     if (!label(b.kind === 'star' && clustered ? 'THE INNER SYSTEM' : b.name.toUpperCase() + marks, X, ly, b.kind === 'star' ? 0xffe0a0 : 0xefe6d2, true, 'skip')) continue;
     if (w) g.rect(X - 14, ly + 15, 28, 3).fill({ color: own >= 0 || own === -2 ? oc : 0x4a4640 });
   }
@@ -2013,6 +2017,10 @@ function drawOverlay(z, px, icons) {
     if (al > .5 && (s.def.cmd || s.def.capture)) { const f = clamp(s.hp / s.def.hp, 0, 1); if (f < .98 || S.selection.includes(s)) { const w = Math.max(10, sz * 2.4); g.rect(Q.x - w / 2, Q.y + sz * 1.3 + 2, w, 2.5).fill({ color: 0x000000, alpha: .7 }); g.rect(Q.x - w / 2, Q.y + sz * 1.3 + 2, w * f, 2.5).fill({ color: HC(f) }); } }
     if (S.selection.includes(s)) g.circle(Q.x, Q.y, sz * 1.7 + 2).stroke({ width: 1.2, color: 0x3ddc84, alpha: .8 * al });
   }
+  if (S.calm && S.mode === 'battle' && !S.conn) for (const s of S.ships) { // whose she is: a short stroke in her colours under the hull
+    if (s.dead || s._ia > 0 || s.def.static || s.def.fighter || s.def.shell || (!s.seen && s.team !== 0) || !onScr(s.x, s.y, 0)) continue; projectTo(Q, s.x, s.y); if (!Q.ok) continue;
+    const w = clamp(vrOf(s) * z * .7, 12, 44), f = clamp(s.hp / s.def.hp, 0, 1), y = Q.y + clamp(vrOf(s) * z * .55, 12, 40), col = disabled(s) ? 0x777777 : hex(S.teamc[s.team].main);
+    g.rect(Q.x - w / 2, y, w, 2).fill({ color: col, alpha: .25 }); g.rect(Q.x - w / 2, y, w * f, 2).fill({ color: col, alpha: .95 }); }
   for (const c of WINGS) { // the wing: one glyph a size up, two ghosts behind it, and the count
     const lead = c.members[0], sz = isz(lead) * 1.25, sel = c.members.filter(m => S.selection.includes(m)).length;
     glyph(lead, c.x - 4, c.y + 3, sz * .8, .35); glyph(lead, c.x + 4, c.y + 3, sz * .8, .35); glyph(lead, c.x, c.y, sz, 1);
@@ -2024,7 +2032,7 @@ function drawOverlay(z, px, icons) {
     for (const s of S.ships) { if (s.dead || s.def.fighter || S.time - (s.lastHit ?? -99) > 3 || (s.team !== 0 && !s.seen)) continue; const k = Math.floor(s.x / C2) + ':' + Math.floor(s.y / C2); const f = fights.get(k) || { n: 0, x: 0, y: 0 }; f.n++; f.x += s.x; f.y += s.y; fights.set(k, f); }
     g.screen(); for (const f of fights.values()) { projectTo(Q, f.x / f.n, f.y / f.n); if (!Q.ok) continue; g.circle(Q.x, Q.y, 14 + 3 * pulse).stroke({ width: 2, color: 0xff4b3e, alpha: .4 + .5 * pulse }); label('⚔', Q.x, Q.y - 7, 0xff6a5a, false, 'skip'); }
   }
-  const soup = sel.length > 4 && z < .15, minLab = !!(S.gx && S.gx.labels === 'min'); // minimal labels: names and states only on what is selected
+  const soup = sel.length > 4 && z < .15, calm = S.calm && S.mode === 'battle', minLab = calm || !!(S.gx && S.gx.labels === 'min'); // minimal labels: names and states only on what is selected
   for (const s of S.ships) {
     if (s.dead || (!s.seen && s.team !== 0)) continue;
     if (!onScr(s.x, s.y, s.r * z + 40)) continue;
@@ -2042,7 +2050,7 @@ function drawOverlay(z, px, icons) {
         if (shm) { g.rect(s.x - w / 2, y - h * 1.5, w, h * .8).fill({ color: 0x000000, alpha: .6 }); g.rect(s.x - w / 2, y - h * 1.5, w * sh, h * .8).fill({ color: 0x8fd3ff }); } }
       continue;
     }
-    if ((isSel || (!(S.gx && S.gx.bars === 'sel') && (dmg || disabled(s))) || s.boardProg > 0) && (s.r * z > 4 || isSel) && (isSel || !(s.def.fighter || s.def.shell)) && s._wing !== WF) {
+    if ((isSel || S.hover === s || (!(S.gx && S.gx.bars === 'sel') && (calm ? false : dmg || disabled(s))) || s.boardProg > 0) && (s.r * z > 4 || isSel) && (isSel || !(s.def.fighter || s.def.shell)) && s._wing !== WF) {
       const w = clamp(s.r * 2, 26 * px, 90 * px), h = 3.5 * px; const top = s.y - Math.max(s.r + 12, 14 * px); let y = top;
       g.rect(s.x - w / 2, y, w, h).fill({ color: 0x000000, alpha: .6 }); const f = clamp(s.hp / s.def.hp, 0, 1); g.rect(s.x - w / 2, y, w * f, h).fill({ color: HC(f) });
       if (s.team !== 0 || s.ally) g.rect(s.x - w / 2 - px, y - px, w + 2 * px, h + 2 * px).stroke({ width: px, color: s.ally ? 0x9be8d8 : hex(S.teamc[s.team].light), alpha: .7 }); // a foe's bars are framed in its colours, an ally's in pale green
@@ -2058,7 +2066,7 @@ function drawOverlay(z, px, icons) {
       if (I && I.n - I.down > 1) label(I.hits == null ? `${I.n} MISSILES · ${Math.round(I.eta)} S` : `${I.n} MISSILES -${I.down} = ${I.hits} · ${Math.round(I.eta)} S`, ...fp(s.x, s.y + s.r + 22 * px), I.hits ? 0xff8a7a : 0xcfd8e0, false, 'skip'); }
     if (!S.conn && s.cmdr && (isSel || !minLab && s.r * z > 14 && (S.mode !== 'battle' || s.hp < s.def.hp * .6 || S.time - (s.lastHit ?? -99) < 4) || S.inspect === s)) label('★ ' + s.cmdr.name, ...fp(s.x, s.y - Math.max(s.r + 12, 14 * px) - (s.def.shield ? 40 : 30) * px), s.team === 0 ? 0xf2c14e : hex(S.teamc[s.team].light));
     if (s.team === 2 && s.def.static && (isSel || S.inspect === s || s.r * z > 12)) label((s.derelict ? 'ABANDONED ' : 'NEUTRAL ') + s.def.name.toUpperCase(), ...fp(s.x, s.y + s.r + 8 * px), 0xc0c4c8);
-    if (!S.conn && s.h && (isSel || s.r * z > 20) && s.team === 0 && (s.h.ripwing || s.h.starshell || s.h.boarder)) label([s.h.ripwing ? `${s.h.ripwing} ripWing${s.h.ripwing === 1 ? '' : 's'}` : '', s.h.starshell ? `${s.h.starshell} starShells` : '', s.h.boarder ? `${s.h.boarder} pod${s.h.boarder === 1 ? '' : 's'}` : '', s.hmode === 'hold' ? 'holding' : ''].filter(Boolean).join(' · '), ...fp(s.x, s.y + s.r + 8 * px + (disabled(s) ? 14 * px : 0)), 0xcfd8e0);
+    if (!S.conn && s.h && (isSel || !calm && s.r * z > 20) && s.team === 0 && (s.h.ripwing || s.h.starshell || s.h.boarder)) label([s.h.ripwing ? `${s.h.ripwing} ripWing${s.h.ripwing === 1 ? '' : 's'}` : '', s.h.starshell ? `${s.h.starshell} starShells` : '', s.h.boarder ? `${s.h.boarder} pod${s.h.boarder === 1 ? '' : 's'}` : '', s.hmode === 'hold' ? 'holding' : ''].filter(Boolean).join(' · '), ...fp(s.x, s.y + s.r + 8 * px + (disabled(s) ? 14 * px : 0)), 0xcfd8e0);
   }
   g.ground(); for (const h of S.hulks || []) { if (h.dead || h.r * z < 5 || !onScr(h.x, h.y, 60)) continue; const hs = S.selection.some(s => s.type === 'hauler'); // a hulk: cover for the fight, salvage after it
     label((h.title ? 'WRECK OF THE ' + h.title : h.def.name + ' WRECK').toUpperCase() + (hs ? ' · SALVAGE ' + Math.round(h.salvage) : ''), ...fp(h.x, h.y + h.r + 8 * px), 0xa8a29a, false, 'skip'); }
@@ -2069,7 +2077,7 @@ function drawOverlay(z, px, icons) {
   for (const gr of groupList()) {
     const f = gr.flag; if (!f || f.dead || f.offField) continue;
     const isSel = gr.members.some(m => sel.includes(m));
-    if (z >= .008 && onScr(f.x, f.y, 80)) { g.flat(f.x, f.y); if (!S.conn) label('⚑ ' + (ROMAN[gr.n - 1] || gr.n) + ' ' + gr.name.toUpperCase(), ...fp(f.x, f.y + Math.max(f.r + 10, 12 * px) + (f.h ? 16 * px : 0)), isSel ? 0x3ddc84 : 0xc8b890, false, true); }
+    if (z >= .008 && onScr(f.x, f.y, 80)) { g.flat(f.x, f.y); if (!S.conn && (!calm || isSel || S.hover && S.hover.group === gr)) label('⚑ ' + (ROMAN[gr.n - 1] || gr.n) + ' ' + gr.name.toUpperCase(), ...fp(f.x, f.y + Math.max(f.r + 10, 12 * px) + (f.h ? 16 * px : 0)), isSel ? 0x3ddc84 : 0xc8b890, false, true); }
     if (!isSel) continue;
     g.ground(); const ca = Math.cos(gr.hdg), sa = Math.sin(gr.hdg);
     g.moveTo(f.x, f.y).lineTo(f.x + ca * (f.r + 160), f.y + sa * (f.r + 160)).stroke({ width: 1.5 * px, color: 0x3ddc84, alpha: .45 });

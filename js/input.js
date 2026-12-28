@@ -229,6 +229,8 @@ export function initInput(cv, mm) {
   });
   mm.addEventListener('mousemove', e => { if (mmDrag) { const [x, y] = mmWorld(e); S.cam.x = x; S.cam.y = y; } });
 }
+// the calm fleet view: the camera stands behind our line and low, lower the closer it is, and rises to a map as it pulls back
+const calmEl = z => { const t = clamp((Math.log(z) - Math.log(.012)) / (Math.log(.22) - Math.log(.012)), 0, 1), k = t * t * (3 - 2 * t); return (52 - 33 * k) * Math.PI / 180; };
 export function camUpdate(dt) {
   SV.tick(); // the salvo forecasts, a slice a frame
   if (S.conn) { S.conn.cam(dt); if (S.conn) return; } // a ship is flown by hand: the camera is hers (helm.js)
@@ -239,7 +241,7 @@ export function camUpdate(dt) {
   }
   const tg = S.follow ? (S.followW || S.follow) : null;
   if (tg) { const k = Math.min(1, dt * 7); c.x += (tg.x - c.x) * k; c.y += (tg.y - c.y) * k; }
-  { const el = tg ? FV.el : ELEV0, az = tg ? FV.az : 0; if (Math.abs(el - ELEV) > 1e-4 || Math.abs(az - AZ) > 1e-4) { const k = Math.min(1, dt * 5), da = ((az - AZ + 3 * Math.PI) % (2 * Math.PI)) - Math.PI; setView(Math.abs(el - ELEV) < 1e-3 ? el : ELEV + (el - ELEV) * k, Math.abs(da) < 1e-3 ? az : AZ + da * k); } }
+  { const calm = S.calm && S.mode === 'battle', el = tg ? FV.el : calm ? calmEl(c.z) : ELEV0, az = tg ? FV.az : calm ? S.calmAz || 0 : 0; if (Math.abs(el - ELEV) > 1e-4 || Math.abs(az - AZ) > 1e-4) { const k = Math.min(1, dt * 5), da = ((az - AZ + 3 * Math.PI) % (2 * Math.PI)) - Math.PI; setView(Math.abs(el - ELEV) < 1e-3 ? el : ELEV + (el - ELEV) * k, Math.abs(da) < 1e-3 ? az : AZ + da * k); } }
   if (S.dirShot && performance.now() > S.dirShot.until) { const h = S.dirHome; S.dirShot = null; if (h) { c.x = h.x; c.y = h.y; c.z = h.z; } S.dirHome = null; }
   if (tg) { c.x = clamp(c.x, -WORLD, WORLD); c.y = clamp(c.y, -WORLD, WORLD); return; }
   if (S.gameState === 'play') {
