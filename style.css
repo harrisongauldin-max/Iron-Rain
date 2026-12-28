@@ -1695,7 +1695,11 @@ body.conn #conn .cpan{gap:12px;padding:7px 14px;background:rgba(6,7,11,.6);borde
 .cbs button{width:24px;height:22px;background:none;border:1px solid var(--line);color:var(--txt);cursor:pointer;font:inherit;line-height:1;padding:0}.cbs button:hover:not(:disabled){border-color:var(--gold)}.cbs button:disabled{opacity:.3;cursor:default}
 .cbc{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim)}.cbc select{flex:1;min-width:0;background:#0b0e14;color:var(--txt);border:1px solid var(--line);font:inherit;padding:4px 6px}
 .cbadd{width:100%}.cbnote{border-left:3px solid var(--red-hi);padding:8px 12px;margin:0 0 6px;background:rgba(255,255,255,.04);font-size:14px}.cbnote.good{border-color:var(--gold)}
-@media (max-width:900px){.cbsides,.modes{grid-template-columns:1fr}}
+/* the kind of battle, and the waves to come (scenario.js) */
+.cbty{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.cbty button{display:flex;flex-direction:column;justify-content:flex-start;background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--txt);font:inherit;text-align:left;padding:9px 11px 10px;cursor:pointer}.cbty button:hover{border-color:var(--gold)}.cbty .on{border-color:var(--gold);background:rgba(201,162,94,.14)}
+.cbty b{display:block;font-weight:600;font-size:13.5px;margin-bottom:3px}.cbty .on b{color:var(--gold-hi)}.cbty span{font-size:12px;line-height:1.4;color:var(--dim)}
+.cbbal.hide+.cbsides{margin-top:16px}.cbn{margin-top:11px}.cbwv{margin-top:10px;font-size:12.5px;font-variant-numeric:tabular-nums}.cbwv>div{display:grid;grid-template-columns:20px 1fr auto;gap:6px;align-items:center;min-height:27px;border-top:1px solid var(--line)}.cbwv em{font-style:normal;color:var(--dim)}.cbwv b{font-weight:500}.cbwv span{display:flex;flex-wrap:wrap;gap:2px 9px}.cbwv i{font-style:normal;display:flex;align-items:center;gap:3px}.cbwv img{width:26px;height:17px;object-fit:contain}.cbwv p{margin:7px 0 0;color:var(--dim)}
+@media (max-width:900px){.cbsides,.modes,.cbty{grid-template-columns:1fr}}
 .modes .btn{align-self:stretch;display:flex;flex-direction:column;justify-content:flex-start}body.mcus .modes span{display:none}
 #custom .cbt .btn{padding:4px 7px;font-size:10px;letter-spacing:.06em}.cbh b,.cbh span{white-space:nowrap}.cbh .btn{padding:3px 7px;font-size:9.5px}
 

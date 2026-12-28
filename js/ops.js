@@ -13,7 +13,7 @@ const live = s => s && !s.dead && !s.surrendered && !s.derelict && !s.offField;
 const pods = () => S.ships.filter(s => s.team === 0 && live(s) && s.def.troops && !s.def.fighter && !s.def.shell);
 const armedShip = s => !s.dead && !s.offField && !s.def.static && !s.surrendered && !s.derelict && !s.def.fighter && !s.def.shell && s.weapons.length && s.type !== 'hauler' && s.type !== 'tender';
 const value = t => S.ships.reduce((a, s) => a + (s.team === t && armedShip(s) ? (s.def.value || 50) * s.hp / s.def.hp : 0), 0);
-const TNAMES = ['Long Road', 'Lantern', 'Hearthward', 'Ninth Mercy', 'Low Tide', 'Grey Harbour'];
+const TNAMES = ['Long Road', 'Lantern', 'Hearthward', 'Ninth Mercy', 'Low Tide', 'Grey Harbour', 'Second Harvest', 'Patient Hand'];
 
 // ctx: { world, defTeam, ang, withWorld, besieged (our world under blockade by this foe), res (pending reserves) }
 export function setup(ctx) {
@@ -42,12 +42,17 @@ export function setup(ctx) {
   }
   return OP;
 }
+// a custom battle's convoy (scenario.js): laden transports and the haulers among them, in two files, making for the world
+export function escort(b, a, R, n, need) {
+  OP.kind = 'escort'; OP.ang = a; spawnConvoy(b, a, R, n);
+  OP.list.push({ k: 'escort', text: `Bring the convoy in: ${need} of its ${n} transports must come within 1,000 km of ${b.name}` });
+}
 function spawnConvoy(b, a, R, n) {
   const ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux;
   for (let i = 0; i < n; i++) {
-    const off = (i - (n - 1) / 2) * 260, s = makeShip('tender', 0, b.x + ux * R + vx * off, b.y + uy * R + vy * off, a + Math.PI);
+    const esc = OP.kind === 'escort', off = esc ? (i % 2 ? 420 : -420) : (i - (n - 1) / 2) * 260, R1 = R + (esc ? Math.floor(i / 2) * 900 : 0), s = makeShip(esc && i % 3 === 1 ? 'hauler' : 'tender', 0, b.x + ux * R1 + vx * off, b.y + uy * R1 + vy * off, a + Math.PI);
     // laden transports: sturdier than a tender, slower, and never on a transit burn inside the battle
-    s.def = { ...s.def, name: OP.kind === 'evac' ? 'Evacuation Transport' : 'Relief Transport', role: 'Laden transport · point defense only', cruise: 170, hp: 900, shield: 300 }; s.hp = 900; s.sh = 300; s.noTransit = true;
+    s.def = { ...s.def, name: OP.kind === 'evac' ? 'Evacuation Transport' : esc ? 'Transport' : 'Relief Transport', role: 'Laden transport · point defense only', cruise: 170, hp: 900, shield: 300 }; s.hp = 900; s.sh = 300; s.noTransit = true;
     s.vx = b.vx; s.vy = b.vy; s.supply = 0; s.convoy = OP.kind; s.title = 'Transport ' + TNAMES[i % TNAMES.length]; s.vis = [true, true, true];
     s.order = { type: 'idle', x: s.x, y: s.y }; OP.convoy.push(s); // makeShip has put it on the field
   }
@@ -178,7 +183,7 @@ export function tick(t) {
     if (s.done) continue;
     if (s.dead || s.surrendered || s.team !== 0) { s.done = true; OP.lost++; note(`${s.title} is lost`, 0xff8a7a); continue; }
     const d = hyp(s.x - b.x, s.y - b.y);
-    if ((OP.kind === 'evac' && d > b.r + 18000) || (OP.kind === 'relief' && d < b.r + 1000)) {
+    if ((OP.kind === 'evac' && d > b.r + 18000) || ((OP.kind === 'relief' || OP.kind === 'escort') && d < b.r + 1000)) {
       s.done = true; OP.got++; s.offField = true; S.ships = S.ships.filter(o => o !== s); if (S.selection) S.selection = S.selection.filter(o => o !== s);
       note(OP.kind === 'evac' ? `${s.title} is clear of ${b.name} with its people aboard` : `${s.title} is through to ${b.name}`, 0x9be8a8);
     }
@@ -193,7 +198,7 @@ export function tick(t) {
 }
 export function statusOf(k, t) {
   if (k === 'hold') { if (!OP.hold) return ''; const r = Math.max(0, OP.hold.until - t); return ` · ${Math.floor(r / 60)}:${String(Math.floor(r % 60)).padStart(2, '0')} left`; }
-  if (k === 'evac' || k === 'relief') return ` · ${OP.got} of ${OP.convoy.length} through${OP.lost ? `, ${OP.lost} lost` : ''}`;
+  if (k === 'evac' || k === 'relief' || k === 'escort') return ` · ${OP.got} of ${OP.convoy.length} through${OP.lost ? `, ${OP.lost} lost` : ''}`;
   if (k === 'quest' && OP.quest) { const Q = OP.quest; if (Q.kind === 'reach') return ` · ${Math.floor(Q.t)} of ${Q.T} s`; if (Q.kind === 'kill' || Q.kind === 'flag') return ` · ${Q.targets.filter(s => s.dead || s.surrendered || s.derelict || s.team === 0).length} of ${Q.targets.length}`; if (Q.kind === 'hold' && OP.hold) { const r = Math.max(0, OP.hold.until - t); return ` · ${Math.floor(r / 60)}:${String(Math.floor(r % 60)).padStart(2, '0')} left`; } }
   if (k === 'zones' && OP.zones) return ' · ' + OP.zones.map(z => `${z.name.split(' ')[1][0]} ${z.held ? 'held' : z.A > 0 ? Math.round(100 * z.A / (z.A + z.D)) + '%' : '—'}`).join(' · ');
   return '';
@@ -207,6 +212,9 @@ function draw(g, label, z, px) {
       if (k > 0) { g.moveTo(Z.x + Math.cos(-Math.PI / 2) * r * 1.12, Z.y + Math.sin(-Math.PI / 2) * r * 1.12); g.arc(Z.x, Z.y, r * 1.12, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); g.stroke({ width: 3.2 * px, color: 0x9be8a8, alpha: .9 }); }
       g.circle(Z.x, Z.y, FS_R).stroke({ width: px, color: 0xe8c87e, alpha: .12 });
       projectTo(Q2, Z.x, Z.y); if (Q2.ok) label(`${Z.name.toUpperCase()} · ${Z.held ? 'HELD' : Z.A > 0 ? Math.round(Z.T).toLocaleString() + ' vs ' + Math.round(Z.D / (OP.dmul || 1)).toLocaleString() : Math.round(Z.D / (OP.dmul || 1)).toLocaleString() + ' defenders'}${Z.fs > 0 && !Z.held ? ' · fire support' : ''}`, Q2.x, Q2.y - 18, col, false, true); } }
+  if (OP.kind === 'escort') { const b = bodyOf(OP.world), R = b.r + 1000, col = 0x9be8a8; g.ground(); g.dashed(b.x, b.y, R, 420, 300); g.stroke({ width: 1.6 * px, color: col, alpha: .6 });
+    projectTo(Q2, b.x, b.y - R); if (Q2.ok) label(`CONVOY · ${OP.got} OF ${OP.convoy.length} IN`, Q2.x, Q2.y - 12, col, true);
+    for (const s of OP.convoy) if (!s.done && !s.dead) { g.circle(s.x, s.y, Math.max(s.r * 2.4, 9 * px)).stroke({ width: 1.4 * px, color: S.time - (s.lastHit ?? -99) < 4 ? 0xff8a7a : col, alpha: .8 }); } }
   if (OP.quest) { const Q = OP.quest; g.ground();
     for (const s of Q.targets) if (!s.dead) { g.circle(s.x, s.y, Math.max(s.r * 2, 600)).stroke({ width: 1.8 * px, color: 0xffd27a, alpha: .8 }); projectTo(Q2, s.x, s.y); if (Q2.ok) label('◆ ' + (s.title || s.def.name).toUpperCase(), Q2.x, Q2.y - 22, 0xffd27a, false, true); }
     if (Q.kind === 'reach') { const p = Q.at && !Q.at.dead ? Q.at : bodyOf(OP.world); g.circle(p.x, p.y, Q.R).fill({ color: 0xffd27a, alpha: .04 }); g.dashed(p.x, p.y, Q.R, Q.R * .08, Q.R * .06); g.stroke({ width: 1.6 * px, color: 0xffd27a, alpha: .6 }); projectTo(Q2, p.x, p.y); if (Q2.ok) label(`THE CITADEL · ${Math.floor(Q.t)}/${Q.T} s`, Q2.x, Q2.y + 26, 0xffd27a, false, true); } }
