@@ -819,6 +819,28 @@ async function paintPortrait(id, t, size) {
   const [c, g] = canvas(size, size); g.imageSmoothingQuality = 'high'; g.drawImage(c0, 0, 0, size, size);
   PORT[id] = c.toDataURL();
 }
+// a ship's portrait for the shipwrights' hall: the hull in three dimensions with a class's fittings on it (tags, hulls.js).
+// Answers the picture if it is painted already, else null, and hands it to done({ key, src }) when it is
+const HULLP = {}, HULLP_BUSY = {};
+export function hullPortrait(type, fac, col, tags, done) {
+  const k = type + '|' + tags, id = fac + ':' + k; if (HULLP[id]) return HULLP[id]; if (!renderer || !HAS_3D(type)) return null;
+  const busy = HULLP_BUSY[id]; HULLP_BUSY[id] = done; if (busy) return null;
+  paintHull(type, fac, col, tags).then(src => { HULLP[id] = src; const f = HULLP_BUSY[id]; if (f) f({ key: k, src }); }).catch(e => console.warn('hull portrait', id, e)).finally(() => { delete HULLP_BUSY[id]; });
+  return null;
+}
+async function paintHull(type, fac, col, tags) {
+  const W = 512, HH = 256, H = buildHull(type, fac, tags ? '|' + tags : ''), sc = new THREE.Scene(), m = new THREE.Mesh(H.geo, mats3(type, fac, col, 'P:' + type + ':' + fac + ':' + col.main).n); sc.add(m);
+  if (!H.geo.boundingBox) H.geo.computeBoundingBox(); const bb = H.geo.boundingBox, c = bb.getCenter(new THREE.Vector3()), len = bb.max.x - bb.min.x, cam = new THREE.PerspectiveCamera(22, W / HH, .05, 40);
+  m.position.copy(c).negate(); cam.position.set(.62, .62, .95).normalize().multiplyScalar(len * 1.42); cam.lookAt(0, 0, 0);
+  const L = new THREE.DirectionalLight(0xfff4e6, 3.4); L.position.set(1.5, 2.4, .8); sc.add(L); const R = new THREE.DirectionalLight(0x86a8d8, 1.3); R.position.set(-2, .6, -1.5); sc.add(R); sc.add(new THREE.AmbientLight(0x6a7488, .9));
+  const rt = new THREE.RenderTarget(W, HH, { samples: 4 }); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const prevT = renderer.getRenderTarget(), prevC = new THREE.Color(), prevA = renderer.getClearAlpha(); renderer.getClearColor(prevC); let px;
+  try { renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam); } finally { renderer.setRenderTarget(prevT); renderer.setClearColor(prevC, prevA); }
+  try { px = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, HH); } finally { rt.dispose(); }
+  const stride = px.length / HH, flip = !!renderer.backend.isWebGLBackend, [cv, g] = canvas(W, HH), img = g.createImageData(W, HH);
+  for (let y = 0; y < HH; y++) { const sy = flip ? HH - 1 - y : y; img.data.set(px.subarray(sy * stride, sy * stride + W * 4), y * W * 4); }
+  g.putImageData(img, 0, 0); return cv.toDataURL();
+}
 function applySurface(v) {
   const t = GEN.have[v.b.id]; if (!t) return;
   const U = v.mesh.material.uniforms; U.map.value = t.map; if (U.night) { U.night.value = t.night; U.hasNight.value = t.night ? 1 : 0; }

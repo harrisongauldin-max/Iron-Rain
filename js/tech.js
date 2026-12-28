@@ -148,7 +148,7 @@ const PRESETS = {
   rim: [['dread', 'Dustwalker', { drive: 'torch' }], ['destroyer', 'Raa', { drive: 'torch' }], ['torch', 'Ganymede', { drive: 'torch', bay: 'marines' }], ['raider', 'Lancer', { main: 'heavy', drive: 'torch' }], ['frigate', 'Io', { drive: 'torch' }]],
   neu: [],
 };
-function presetClasses(f) { return (PRESETS[f] || []).map(([hull, name, s], i) => ({ id: f + ':p' + i, name, hull, s: { ...SLOT_STD, ...s }, preset: true })); }
+export function presetClasses(f) { return (PRESETS[f] || []).map(([hull, name, s], i) => ({ id: f + ':p' + i, name, hull, s: { ...SLOT_STD, ...s }, preset: true })); }
 export function saveClass(f, c) { const L = classesOf(f); if (!c.id) { c.id = f + ':' + Date.now().toString(36) + Math.floor(Math.random() * 99); L.push(c); } else { const i = L.findIndex(x => x.id === c.id); if (i >= 0) L[i] = c; else L.push(c); } return c; }
 export function deleteClass(f, id) { C.classes[f] = classesOf(f).filter(c => c.id !== id); for (const fl of C.fleets) if (fl.owner === f) for (const s of fl.ships) if (s.cls === id) s.cls = undefined; }
 export const fitCost = d => ({ alloy: Math.round((d.value || 100) * .2), he: 0 }); // E1: a refit is building work: alloy only

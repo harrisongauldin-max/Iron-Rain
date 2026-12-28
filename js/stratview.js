@@ -10,7 +10,7 @@ import * as K from './camp.js';
 import * as PW from './planetwar.js';
 import { C } from './camp.js';
 import { toWorld, projectTo } from './cam.js';
-import { buildIcon, overlayAPI, portrait, silhouette, fleetGlow, siegeFx, clashFx, surfaceFx } from './render.js';
+import { buildIcon, overlayAPI, portrait, hullPortrait, silhouette, fleetGlow, siegeFx, clashFx, surfaceFx } from './render.js';
 import { setupFactions } from './sim.js';
 import { fightBattle } from './battle.js';
 import * as GV from './groundview.js';
@@ -33,6 +33,7 @@ import * as SL from './sessionlog.js';
 import * as IB from './inbox.js';
 import { DEFS } from './data.js';
 import * as SV from './save.js';
+import * as TR from './trial.js';
 import * as PA from './parley.js';
 import * as RV from './rivals.js';
 import * as BD from './bonds.js';
@@ -1101,32 +1102,47 @@ function classUI() {
     + row('Thrust', 1, m.thrust || 1, pct) + row('Turn', 1, m.turn || 1, pct) + row('Signature', 1, m.sig || 1, pct, true)
     + (d.crew && d.mar ? row('Marines', d.crew * d.mar, d.crew * d.mar * (m.mar || 1)) : '') + (d.troops ? row('Troops', d.troops, d.troops * sp.troops) : '')
     + (H.ripwing ? row('ripWings', H.ripwing, Math.round(hx('ripwing'))) : '') + (H.starshell ? row('starShells', H.starshell, Math.round(hx('starshell'))) : '') + (H.boarder ? row('Assault pods', H.boarder, Math.round(hx('boarder'))) : '')
-    + `<div class="dzr sep"><span>He-3</span><i>${fmt(p0.he)}</i><b class="${sp.cost > 1 ? 'dn' : ''}">${fmt(Math.round(p0.he * sp.cost))}</b></div>` + row('Ore', p0.ore, p0.ore * sp.cost, undefined, true) + (p0.alloy ? row('Alloys', p0.alloy, p0.alloy * sp.cost, undefined, true) : '') + row('Build weeks', wk0, wk, v => v, true)
+    + '<div class="dzr sep"></div>' + row('Alloy', p0.alloy, p0.alloy * sp.cost, undefined, true) + row('Crew', p0.man, p0.man) + row('Build weeks', wk0, wk, v => v, true)
     + row('Battle weight', 1, sp.ar, v => v.toFixed(2));
   const slots = TE.SLOTS.map(S => `<div class="dzs"><div class="dzh">${S.name}</div><div class="dzo">${Object.entries(S.opts).map(([o, O]) => { const why = TE.optWhy(me, d, S.k, o); if (why === 'this hull cannot take it') return ''; const on = Z.c.s[S.k] === o;
-    return `<button class="bopt ${on ? 'on' : ''}" data-dz="opt:${S.k}:${o}" ${why ? 'disabled' : ''} data-tip="${tipA(`<div class='th'>${O.name}</div><div class='tdim'>${O.desc}</div>${O.cost ? `<div class='trow'><span>Cost</span><b>+${Math.round(O.cost * 100)}%</b></div>` : ''}${O.time ? `<div class='trow'><span>Build time</span><b>+${Math.round(O.time * 100)}%</b></div>` : ''}${why ? `<div class='tbad'>${esc(why[0].toUpperCase() + why.slice(1))}</div>` : ''}`)}"><b>${O.name}</b><span>${O.desc}</span>${why ? `<em>${esc(why)}</em>` : ''}</button>`; }).join('')}</div></div>`).join('');
+    return `<button class="bopt ${on ? 'on' : ''} ${why ? 'lock' : ''}" data-dz="opt:${S.k}:${o}" data-tip="${tipA(`<div class='th'>${O.name}</div><div class='tdim'>${O.desc}</div>${O.cost ? `<div class='trow'><span>Cost</span><b>+${Math.round(O.cost * 100)}%</b></div>` : ''}${O.time ? `<div class='trow'><span>Build time</span><b>+${Math.round(O.time * 100)}%</b></div>` : ''}${why ? `<div class='tbad'>${esc(why[0].toUpperCase() + why.slice(1))}</div>` : ''}`)}"><b>${O.name}</b><span>${O.desc}</span>${why ? `<em>${esc(why)}</em>` : ''}</button>`; }).join('')}</div></div>`).join('');
   const hullList = hulls.map(t => { const n = L.filter(c => c.hull === t).length; return `<button class="dzhull ${t === Z.hull ? 'on' : ''}" data-dz="hull:${t}"><img src="${icon(t)}"><b>${defs[t].name}</b>${n ? `<i>${n}</i>` : ''}</button>`; }).join('');
   const saved = L.filter(c => c.hull === Z.hull).map(c => `<button class="btn sm ${Z.c.id === c.id ? 'on' : ''}" data-dz="load:${c.id}">${esc(c.name)}</button>`).join('');
   const blds = Object.values(C.worlds).filter(w => w.owner === me).reduce((a, w) => a + w.sq.filter(q => q.cls && Z.c.id && q.cls === Z.c.id).length, 0), afloat = C.fleets.filter(f => f.owner === me).reduce((a, f) => a + f.ships.filter(x => Z.c.id && x.cls === Z.c.id).length, 0);
+  const lock = TR.lockedBy(me, Z.c), pic = hullPortrait(Z.hull, K.BLOCS[me], FACTIONS[K.BLOCS[me]].col, sp.tags, url => { const el = document.querySelector('#smodal .dzimg img'); if (el && V.dz && V.dz.pic === url.key) { el.src = url.src; el.className = 'big'; } }); Z.pic = Z.hull + '|' + sp.tags;
+  const el0 = $('smodal'), top = el0.classList.contains('dzm0') && !el0.classList.contains('hide') ? el0.scrollTop : 0;
   const h = `<div class="kicker">${date(C.turn)} · the shipwrights</div><h2>Ship classes</h2><p class="dim">Fit a hull out four ways and save it as a class: the build menu at every shipyard then offers it, and a fleet at a shipyard can refit its hulls to it. Every fitting is a trade, priced into the hull.</p>
     <div class="dz"><div class="dzl">${hullList}</div>
     <div class="dzm"><div class="dzname"><input id="dzname" maxlength="24" placeholder="${esc(d.name)} class name" value="${esc(Z.c.name)}"><span>${saved ? 'Saved: ' + saved : 'No class of this hull yet'}</span></div>${slots}</div>
-    <div class="dzp"><div class="dzimg"><img src="${icon(Z.hull, me)}"></div><div class="dzt">${Z.c.name ? esc(Z.c.name) + '-class ' : ''}${d.name}</div><div class="dzr hd"><span></span><i>Standard</i><b>This class</b></div>${stats}
+    <div class="dzp"><div class="dzimg">${pic ? `<img class="big" src="${pic}">` : `<img src="${icon(Z.hull, me)}">`}</div><div class="dzt">${Z.c.name ? esc(Z.c.name) + '-class ' : ''}${d.name}</div><div class="dzr hd"><span></span><i>Standard</i><b>This class</b></div>${stats}
       ${Z.c.id ? `<div class="dim sm">${afloat} afloat · ${blds} in the yards</div>` : ''}
-      <div class="dzb"><button class="btn go" data-dz="save">${Z.c.id ? 'Save changes' : 'Save class'}</button>${Z.c.id ? `<button class="btn" data-dz="copy">Save as new</button><button class="btn" data-dz="del">Delete</button>` : ''}<button class="btn" data-dz="new">New</button></div></div></div>`;
+      <div class="dzb"><button class="btn go" data-dz="save" ${lock ? `disabled title="${esc(lock)}"` : ''}>${Z.c.id ? 'Save changes' : 'Save class'}</button>${Z.c.id ? `<button class="btn" data-dz="copy" ${lock ? 'disabled' : ''}>Save as new</button><button class="btn" data-dz="del">Delete</button>` : ''}<button class="btn" data-dz="new">New</button>${TR.armed(me, Z.hull) ? '<button class="btn" data-dz="bench" data-tip="Try this design in battle before you pay for it">Test fight</button>' : ''}</div></div></div>${TR.benchHTML(me, Z.c, esc, icon)}`;
   modal(h, [['ok', 'Close', 'go']], { esc: 'ok', cls: 'wide xwide dzm0', onInput: e => { if (e.target.id === 'dzname') Z.c.name = e.target.value.slice(0, 24); } });
+  el0.scrollTop = top; // a click on a fitting redraws the hall: it stays where it was
+}
+// a design tried in battle: the hall closes, the fight is fought on a copy of the campaign (trial.js), and the hall opens again
+async function testFight(std) {
+  if (V.busy) return; const me = C.player, d = JSON.parse(JSON.stringify(V.dz.c)); d.name = (d.name || '').trim(); let rec = null;
+  closeModal('trial'); V.busy = true;
+  try { rec = await TR.fight(me, d, std); } catch (e) { console.error(e); toastS('The test fight could not be run', 'bad'); }
+  if (S.gameState !== 'strat') enterStrat(); V.busy = false; refresh(); classUI(); const b = $('smodal').querySelector('.tb'); if (b) b.scrollIntoView({ block: 'end' });
+  if (rec) toastS(`Test fight ${rec.won ? 'won' : 'lost'}: ${rec.lost[0]} of ${rec.of[0]} lost, ${rec.lost[1]} of ${rec.of[1]} destroyed or taken`, rec.won ? 'good' : 'bad');
 }
 function dzClick(v) {
   const me = C.player, Z = V.dz; if (!Z) return; const [a, b, c] = v.split(':');
   if (a === 'hull') { Z.hull = b; Z.c = null; }
   else if (a === 'opt') Z.c.s[b] = c;
+  else if (a === 'bench') { $('smodal').querySelector('.tb').scrollIntoView({ block: 'end', behavior: 'smooth' }); return; }
+  else if (a === 't') TR.act(me, Z.c, b, c);
+  else if (a === 'fight' || a === 'fightstd') return testFight(a === 'fightstd');
   else if (a === 'load') { const k = TE.classById(me, v.slice(5)); if (k) Z.c = JSON.parse(JSON.stringify(k)); }
   else if (a === 'new') Z.c = null;
   else if (a === 'save' || a === 'copy') {
+    if (TR.lockedBy(me, Z.c)) return;
     const d = K.defsOf(me)[Z.hull], n = TE.classesOf(me).filter(x => x.hull === Z.hull).length + 1, name = (Z.c.name || '').trim() || `${d.name} Mk ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n - 1] || n}`;
-    const out = TE.saveClass(me, { id: a === 'copy' ? undefined : Z.c.id, name, hull: Z.hull, s: { ...Z.c.s } }); Z.c = JSON.parse(JSON.stringify(out)); toastS(`${name} class saved: the yards can lay it down`, 'good');
+    const out = TE.saveClass(me, { id: a === 'copy' ? undefined : Z.c.id, name, hull: Z.hull, s: { ...Z.c.s } }); TR.keep(me, out); Z.c = JSON.parse(JSON.stringify(out)); toastS(`${name} class saved: the yards can lay it down`, 'good');
   }
-  else if (a === 'del' && Z.c.id) { const name = Z.c.name; TE.deleteClass(me, Z.c.id); Z.c = null; toastS(`${name} class struck from the lists: its ships go back to the standard fit`, ''); }
+  else if (a === 'del' && Z.c.id) { const name = Z.c.name; TE.deleteClass(me, Z.c.id); TR.drop(me, Z.c.id); Z.c = null; toastS(`${name} class struck from the lists: its ships go back to the standard fit`, ''); }
   classUI();
 }
 

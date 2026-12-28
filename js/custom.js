@@ -8,6 +8,8 @@ import * as CM from './command.js';
 import { BODIES, DEFS, FACTIONS, factionDefs } from './data.js';
 import { bodyOf, setupBodies } from './solar.js';
 import { fightBattle } from './battle.js';
+import * as TR from './trial.js';
+import * as TE from './tech.js';
 import { buildIcon } from './render.js';
 
 export const POW = { rep: 'Republic', soc: 'Remnant', rim: 'Rim' };
@@ -32,11 +34,13 @@ const MAX_SHIPS = 20, MAX_HULL = { moonbreaker: 1, dread: 4 };
 export const maxOf = t => MAX_HULL[t] || 10;
 const NAMES = { rep: ['White Fleet', 'Home Fleet', 'Fourth Fleet'], soc: ['Ash Armada', 'First Fleet', 'Heliopolis Garrison'], rim: ['Dust Armada', 'Saturn Watch', 'Callisto Guard'] };
 const KEY = 'ir.custom';
-const mkFleet = (side, p, size) => ({ side, comp: SIZE[size][1](p), cmdr: null });
+const mkFleet = (side, p, size) => ({ side, comp: SIZE[size][1](p), cmdr: null, cls: {} }); // cls: hull -> the design it is built to, none for the yard's own fit
+const design = (p, f, t) => f.cls && f.cls[t] ? TR.designs(p).find(c => c.id === f.cls[t] && c.hull === t) || null : null;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fresh = () => ({ pow: ['rep', 'soc'], att: 0, world: 'mars', light: 'sunrise', fleets: [mkFleet(0, 'rep', 'battle'), mkFleet(1, 'soc', 'battle')] });
 export let X = load();
 const total = f => Object.values(f.comp).reduce((a, n) => a + n, 0);
-const val = (p, f) => { const D = factionDefs(K.BLOCS[p]); return Object.entries(f.comp).reduce((a, [t, n]) => a + n * ((D[t] || DEFS[t]).value || 50), 0); };
+const val = (p, f) => { const D = factionDefs(K.BLOCS[p]); return Object.entries(f.comp).reduce((a, [t, n]) => a + Math.round(n * ((D[t] || DEFS[t]).value || 50) * (design(p, f, t) ? TE.specOf(design(p, f, t).s).ar : 1)), 0); };
 // what was fought last time, checked piece by piece: a hull or a world the game no longer has must not break the menu
 function load() {
   try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return fresh(); }
@@ -45,7 +49,7 @@ export function clean(d) {
   const o = fresh(); if (!d || !Array.isArray(d.pow) || !Array.isArray(d.fleets)) return o;
   if (HULLS[d.pow[0]] && HULLS[d.pow[1]] && d.pow[0] !== d.pow[1]) o.pow = [d.pow[0], d.pow[1]];
   o.att = d.att === 1 ? 1 : 0; if (WORLDS_C.includes(d.world)) o.world = d.world; if (LIGHT[d.light]) o.light = d.light;
-  const L = d.fleets.slice(0, 4).map(f => { const s = f && f.side === 1 ? 1 : 0, comp = {}; let room = MAX_SHIPS; for (const t of HULLS[o.pow[s]]) { const n = Math.min(room, maxOf(t), Math.max(0, Math.floor(+((f && f.comp) || {})[t] || 0))); if (n) { comp[t] = n; room -= n; } } return { side: s, comp, cmdr: CM.LORE[o.pow[s]].some(c => c.name === f.cmdr) ? f.cmdr : null }; });
+  const L = d.fleets.slice(0, 4).map(f => { const s = f && f.side === 1 ? 1 : 0, comp = {}; let room = MAX_SHIPS; for (const t of HULLS[o.pow[s]]) { const n = Math.min(room, maxOf(t), Math.max(0, Math.floor(+((f && f.comp) || {})[t] || 0))); if (n) { comp[t] = n; room -= n; } } const cls = {}; for (const t in comp) if (design(o.pow[s], f, t)) cls[t] = f.cls[t]; return { side: s, comp, cls, cmdr: CM.LORE[o.pow[s]].some(c => c.name === f.cmdr) ? f.cmdr : null }; });
   if (L.some(f => f.side === 0) && L.some(f => f.side === 1)) o.fleets = L; return o;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(X)); } catch (e) { /* no storage: it is only a convenience */ } };
@@ -61,7 +65,8 @@ export async function start(difficulty) {
   const host = b.kind === 'moon' ? BODIES[b.parent] : b, ang = Math.atan2(-host.y, -host.x) + LIGHT[X.light].off; if (b.kind === 'moon') b.phase = ang;
   const ids = [], count = [0, 0];
   const named = X.fleets.map(f => f.cmdr && C.cmdrs.find(c => c.name === f.cmdr && c.state === 'pool'));
-  X.fleets.forEach((f, i) => { const p = X.pow[f.side], fl = K.fleet(p, w, f.comp, NAMES[p][count[f.side]++]); ids.push(fl.id);
+  for (const p of X.pow) C.classes = { ...C.classes, [p]: JSON.parse(JSON.stringify(TR.designs(p))) };
+  X.fleets.forEach((f, i) => { const p = X.pow[f.side], fl = K.fleet(p, w, f.comp, NAMES[p][count[f.side]++]); ids.push(fl.id); for (const s of fl.ships) if (design(p, f, s.t)) s.cls = f.cls[s.t];
     CM.assign(named[i] && !named[i].fleet ? named[i] : CM.makeCmdr(p, { rank: 1 }), fl); });
   const att = X.pow[X.att], def = X.pow[1 - X.att];
   return fightBattle({ custom: true, world: w, att, def, atts: [att], defs: [def], fleets: ids, withWorld: false, ang, light: X.light });
@@ -73,14 +78,16 @@ const hex = c => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') :
 const TINT = { mercury: '#a39a8f', venus: '#e2c58c', earth: '#4d82b8', luna: '#b9b6b0', mars: '#c2643c', phobos: '#8f8176', ceres: '#8d8a86', jupiter: '#cfa57c', io: '#dcc55c', europa: '#cdbfa8', ganymede: '#9c9082', callisto: '#756a60', saturn: '#e0c890', titan: '#d79a45', uranus: '#9fd6dc', neptune: '#4a74d0', triton: '#cbb9b4', pluto: '#c9a88c', eris: '#d5d3d0' };
 // the world as the attackers see it coming in, and as it is lit
 const disc = (k, r) => { const x = { sunrise: 'M0,-R A R,R 0 0 1 0,R Z', sunset: 'M0,-R A R,R 0 0 0 0,R Z' }[k]; return `<svg viewBox="${-r - 3} ${-r - 3} ${2 * r + 6} ${2 * r + 6}"><circle r="${r}" class="dk"/>${k === 'day' ? `<circle r="${r}" class="lt"/>` : k === 'night' ? `<circle r="${r + .6}" class="rim"/>` : `<path class="lt" d="${x.replace(/R/g, r)}"/>`}</svg>`; };
+// the design a hull is built to, once there is one of it in the fleet and a design to choose
+const fitSel = (f, i, p, t, n) => { const L = n ? TR.designs(p).filter(c => c.hull === t) : [], now = design(p, f, t); return L.length ? ` <select data-cb="cls" data-i="${i}" data-v="${t}" aria-label="Design" title="${esc(now ? TR.fitText(now.s) : 'The yard’s own fit')}"><option value="">Standard fit</option>${L.map(c => `<option value="${c.id}" ${now === c || now && now.id === c.id ? 'selected' : ''}>${esc(c.name)}-class</option>`).join('')}</select>` : ''; };
 let root = null;
-export function initCustom(el) { root = el; el.addEventListener('click', click); el.addEventListener('change', e => { const s = e.target.closest('[data-cb=cmdr]'); if (!s) return; const f = X.fleets[+s.dataset.i], n = s.value || null; for (const o of X.fleets) if (n && o !== f && o.side === f.side && o.cmdr === n) o.cmdr = null; f.cmdr = n; save(); draw(); }); }
+export function initCustom(el) { root = el; el.addEventListener('click', click); el.addEventListener('change', e => { const q = e.target.closest('[data-cb=cls]'); if (q) { const f = X.fleets[+q.dataset.i]; f.cls = { ...f.cls, [q.dataset.v]: q.value }; if (!q.value) delete f.cls[q.dataset.v]; save(); draw(); return; } const s = e.target.closest('[data-cb=cmdr]'); if (!s) return; const f = X.fleets[+s.dataset.i], n = s.value || null; for (const o of X.fleets) if (n && o !== f && o.side === f.side && o.cmdr === n) o.cmdr = null; f.cmdr = n; save(); draw(); }); }
 export function draw(note) {
   if (!root) return; const v = [0, 1].map(s => X.fleets.reduce((a, f) => a + (f.side === s ? val(X.pow[s], f) : 0), 0)), col = p => hex(FACTIONS[K.BLOCS[p]].col.main), n = s => X.fleets.filter(f => f.side === s).length;
   const card = (f, i) => { const p = X.pow[f.side], no = X.fleets.slice(0, i).filter(o => o.side === f.side).length, T = total(f), D = factionDefs(K.BLOCS[p]);
     return `<div class="cbf"><div class="cbh"><b>${NAMES[p][no]}</b><span>${T} ship${T === 1 ? '' : 's'} · ${val(p, f).toLocaleString('en-US')}</span>${n(f.side) > 1 ? `<button class="btn sm" data-cb="rem" data-i="${i}" title="Take this fleet out of the battle">Remove</button>` : ''}</div>
       <div class="cbz">${Object.entries(SIZE).map(([k, [nm, mk]]) => { const c = mk(p), same = HULLS[p].every(t => (c[t] || 0) === (f.comp[t] || 0)); return `<button class="btn sm ${same ? 'on' : ''}" data-cb="size" data-i="${i}" data-v="${k}">${nm}</button>`; }).join('')}</div>
-      <div class="cbs">${HULLS[p].map(t => { const c = f.comp[t] || 0; return `<div class="${c ? '' : 'none'}"><img src="${pic(t, p)}" alt=""><span>${(D[t] || DEFS[t]).name}</span><button data-cb="sub" data-i="${i}" data-v="${t}" ${c ? '' : 'disabled'} aria-label="One fewer">−</button><b>${c}</b><button data-cb="add" data-i="${i}" data-v="${t}" ${c < maxOf(t) && T < MAX_SHIPS ? '' : 'disabled'} aria-label="One more">+</button></div>`; }).join('')}</div>
+      <div class="cbs">${HULLS[p].map(t => { const c = f.comp[t] || 0; return `<div class="${c ? '' : 'none'}"><img src="${pic(t, p)}" alt=""><span>${(D[t] || DEFS[t]).name}${fitSel(f, i, p, t, c)}</span><button data-cb="sub" data-i="${i}" data-v="${t}" ${c ? '' : 'disabled'} aria-label="One fewer">−</button><b>${c}</b><button data-cb="add" data-i="${i}" data-v="${t}" ${c < maxOf(t) && T < MAX_SHIPS ? '' : 'disabled'} aria-label="One more">+</button></div>`; }).join('')}</div>
       <label class="cbc">Commander <select data-cb="cmdr" data-i="${i}"><option value="">An officer of the line</option>${CM.LORE[p].map(c => `<option ${c.name === f.cmdr ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label></div>`; };
   const side = s => `<div class="cbside" style="--tc:${col(X.pow[s])}"><div class="cbt"><span class="lbl">${s ? 'The enemy' : 'Your side'}</span>${Object.entries(POW).map(([k, nm]) => `<button class="btn sm ${X.pow[s] === k ? 'on' : ''}" data-cb="pow" data-s="${s}" data-v="${k}">${nm}</button>`).join('')}</div>${X.fleets.map((f, i) => f.side === s ? card(f, i) : '').join('')}${X.fleets.length < 4 && n(s) < 3 ? `<button class="btn sm cbadd" data-cb="more" data-s="${s}">+ Add a fleet</button>` : ''}</div>`;
   const nm = bodyOf(X.world) ? bodyOf(X.world).name : X.world, sc = root.closest('.card'), top = sc ? sc.scrollTop : 0;
@@ -104,5 +111,5 @@ function click(e) {
   save(); draw();
 }
 // a side changes its colours: the hulls the new power does not build become their nearest match
-function turn(s, p) { X.pow[s] = p; for (const f of X.fleets) if (f.side === s) { f.cmdr = null; const c = {}; for (const t in f.comp) { const to = HULLS[p].includes(t) ? t : t === 'corsair' ? 'corvette' : t === 'raider' ? 'frigate' : 'dread'; const n = Math.min(maxOf(to), (c[to] || 0) + f.comp[t]); c[to] = n; } f.comp = c; } }
+function turn(s, p) { X.pow[s] = p; for (const f of X.fleets) if (f.side === s) { f.cmdr = null; f.cls = {}; const c = {}; for (const t in f.comp) { const to = HULLS[p].includes(t) ? t : t === 'corsair' ? 'corvette' : t === 'raider' ? 'frigate' : 'dread'; const n = Math.min(maxOf(to), (c[to] || 0) + f.comp[t]); c[to] = n; } f.comp = c; } }
 export const summary = r => ({ won: r.won, text: `${r.won ? 'Victory' : 'Defeat'} over ${bodyOf(r.world).name}. You lost ${r.lost[0]} of ${r.of[0]} ships; the enemy lost ${r.lost[1]} of ${r.of[1]}.` });
