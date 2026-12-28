@@ -22,6 +22,7 @@ import { disabled, mainAmmo, needsService, groupList, defaultRally, worldUnderAt
 import { generate, HI } from './planetgen.js';
 import { MAPS } from './planetwar.js';
 import { AU } from './solar.js';
+import * as RS from './rescue.js';
 import { FOV, FOV0, setFov, SE, CE, ELEV, AZ, setView, camDist, camOffset, screenAng, toWorld, projectTo, onScr, footprint } from './cam.js';
 export { toWorld, project } from './cam.js';
 
@@ -1306,7 +1307,7 @@ function sceneFrame() {
     }
     turrets(s, z, v.T * vr / 2, vr, v);
   }
-  drawWrecks(z, seen); drawBreaks(z); BL.endFlames();
+  drawWrecks(z, seen); drawBreaks(z); drawPods(z); BL.endFlames();
   for (const s of S.ships) if (!s.dead && s.def.bow !== false) for (const w of s.weapons) if (w.chg && w.def.bow && onScr(w.mx, w.my, 120)) { // the muzzle of a charging lance glows
     const k = clamp((S.time - (w.chg0 ?? S.time)) / Math.max(.1, w.chg - (w.chg0 ?? S.time)), 0, 1), gs = Math.max(14 + 40 * k, (6 + 10 * k) * px) * (w.def.huge ? 2 : 1); B.glow.add(w.mx, w.my, 4, gs, gs, 0, w.def.col || 0xff6a3d, .3 + .5 * k, 1.8); }
   for (const [id, v] of shipVis) if (!seen.has(id)) { if (!inPip) breakUp(v); shipsG.remove(v.g); shipVis.delete(id); }
@@ -1683,6 +1684,14 @@ function drawBreaks(z) {
     const x = b.x + b.vx * t, y = b.y + b.vy * t; b.g.visible = onScr(x, y, b.vr * z * 5 + 80); if (!b.g.visible) continue;
     b.g.position.set(x - O.x, 0, y - O.y); b.g.rotation.set(0, -b.a, 0); b.g.scale.setScalar(b.vr * (t > 55 ? (60 - t) / 5 : 1)); BL.poseBreak(b.g, t, 2.4); }
 }
+// escape pods (rescue.js): a small white capsule with a beacon that winks, a tone for each side, big enough to find
+const POD_COL = [0x9be8a8, 0xff9a7a];
+function drawPods(z) {
+  for (const p of S.pods || []) { if (p.ship || p.lost || !onScr(p.x, p.y, 60)) continue;
+    projectTo(Q, p.x, p.y); const r = Math.max(5, 2.2 / (Q.ok && Q.k || z)), t = (RCLK + p.id * .37) % 1.4, on = t < .12 || (t > .24 && t < .36), c = p.c ? 0xffd98a : POD_COL[p.team] || 0xffffff;
+    _TM.makeRotationY(-p.a - RCLK * .3); _TM.multiply(_TZ.makeRotationZ(Math.PI / 2)); _TM.scale(_TS.set(r * .7, r * 2.6, r * .7)); turretM.base.addM(_TM, p.x, p.y, 2, 0xe8e4da);
+    B.glow.add(p.x, p.y, 4, r * (on ? 9 : 3.2), r * (on ? 9 : 3.2), 0, c, on ? .95 : .3, 1.8); }
+}
 function drawWrecks(z, seen) {
   for (const L of [S.wrecks, S.hulks]) for (const w of L || []) {
     if (w.dead) continue; const key = 'w' + w.id; seen.add(key);
@@ -2031,6 +2040,9 @@ function drawOverlay(z, px, icons) {
   }
   g.ground(); for (const h of S.hulks || []) { if (h.dead || h.r * z < 5 || !onScr(h.x, h.y, 60)) continue; const hs = S.selection.some(s => s.type === 'hauler'); // a hulk: cover for the fight, salvage after it
     label((h.title ? 'WRECK OF THE ' + h.title : h.def.name + ' WRECK').toUpperCase() + (hs ? ' · SALVAGE ' + Math.round(h.salvage) : ''), ...fp(h.x, h.y + h.r + 8 * px), 0xa8a29a, false, 'skip'); }
+  for (const p of S.pods || []) { if (p.ship || p.lost || z < .004 || !onScr(p.x, p.y, 40)) continue; const ours = p.team === 0, col = ours ? 0x9be8a8 : 0xff9a7a, near = p.by ? p.prog / RS.PICK_T : 0;
+    if (!g.flat(p.x, p.y)) continue; const u = 1 / (g.k || z); g.circle(p.x, p.y, 13 * u).stroke({ width: 1.4 * px, color: col, alpha: .75 }); if (near > 0) g.arc(p.x, p.y, 17 * u, -Math.PI / 2, -Math.PI / 2 + near * TAU).stroke({ width: 2.4 * px, color: hex(S.teamc[p.by.team].main), alpha: .95 });
+    if (p.c || ours || z > .03) label((p.c ? '★ ' : '') + RS.podName(p).toUpperCase() + (p.by ? ' · BEING PICKED UP' : ' · ADRIFT'), g.sx, g.sy + 20, col, false, true); }
   // battle groups: a flag over each flagship, ghost slots and tethers for the selected group
   for (const gr of groupList()) {
     const f = gr.flag; if (!f || f.dead || f.offField) continue;

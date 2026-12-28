@@ -28,6 +28,8 @@ import * as BD from './bonds.js';
 import * as EA from './enemyai.js';
 import * as TRN from './terrain.js';
 import * as OPS from './ops.js';
+import * as RS from './rescue.js';
+import * as VT from './veterans.js';
 import * as SNS from './sensors.js';
 import * as CQ from './conquest.js';
 import * as QS from './quests.js';
@@ -85,7 +87,7 @@ export function fightBattle(cf) {
     if (B.base0) for (const c of OPS.OP.convoy) if (OPS.OP.kind === 'relief') B.base0.push([c, c.x, c.y, c.a]);
     // the battle opens paused, so the player can read the field and give orders before the first shot
     // an AI fleet that was intercepted makes for the far side of the line; an AI interceptor goes for it
-    TC.setup(); MO.setup(bw, B.attTeam); if (cf.parley) { const pi = cf.att === me ? 0 : 1, P = cf.parley, L = P.why || [null, null]; MO.parley([P.mor[pi], P.mor[1 - pi]], [L[pi], L[1 - pi]]); } /* what the parley left each side */ BD.toField(MO.M, [{ fls: fleetsOf(0), foes: foeSide }, { fls: fleetsOf(1), foes: mySide }]); BD.fieldStart(out.tac || []); /* friends and rivals in command */ if (!space && defTeam === 1 && (MO.M.doc === 'patient' || MO.M.doc === 'cunning')) placePickets(mobile(1), 1); /* a careful commander throws out pickets */ EA.reset({ world: space && defTeam === 1 ? '@exit' : bw, defending: !space && defTeam === 1, allyAtt: defTeam === 1, diff: C.difficulty ?? 1 }); keysOnce();
+    TC.setup(); for (const s of out.ships) s.team0 = s.team; RS.setup(bw); MO.setup(bw, B.attTeam); if (cf.parley) { const pi = cf.att === me ? 0 : 1, P = cf.parley, L = P.why || [null, null]; MO.parley([P.mor[pi], P.mor[1 - pi]], [L[pi], L[1 - pi]]); } /* what the parley left each side */ BD.toField(MO.M, [{ fls: fleetsOf(0), foes: foeSide }, { fls: fleetsOf(1), foes: mySide }]); BD.fieldStart(out.tac || []); /* friends and rivals in command */ if (!space && defTeam === 1 && (MO.M.doc === 'patient' || MO.M.doc === 'cunning')) placePickets(mobile(1), 1); /* a careful commander throws out pickets */ EA.reset({ world: space && defTeam === 1 ? '@exit' : bw, defending: !space && defTeam === 1, allyAtt: defTeam === 1, diff: C.difficulty ?? 1 }); keysOnce();
     S.fireLong = [true, null]; /* U8: our guns open at their full reach, as the enemy's do unless its doctrine is patient or dark (holding to effective range while the enemy fired long lost the even fight: tests/mirror.py); O holds them; the enemy's doctrine decides for it */
     S.stepCap = 16; S.mode = 'battle'; S.aiHook = battleAI; S.gameState = 'play'; S.paused = true; S.speed = 1; S.aiNukeT = 30; B.deploy = true;
     document.body.classList.add('battle', 'paused');
@@ -120,9 +122,9 @@ export function battleTick(dt) {
   if (B.t0 == null && TC.T.contact) { B.t0 = S.time; updBar(); }
   // skipping the approach: the sim runs many steps a frame until someone holds a lock within reach
   if (B.skip) { if (TC.T.contact || B.endT != null) { B.skip = false; S.stepCap = 16; if (S.speed > 12) S.speed = 1; const el = $('bSkip'); if (el) el.classList.add('hide'); } else { { const t0 = performance.now(); let n = 0; while (performance.now() - t0 < 28) { simUpdate(1 / 12); if (++n % 6 === 0 && TC.closest() < 16000) break; } } /* big steps, as many as a frame allows: nobody is in reach yet */ const g = TC.T.gap || 0; if (B.skipG == null || g < B.skipG - 500) { B.skipG = g; B.skipT = S.time; } else if (S.time - B.skipT > 60) { B.skip = false; S.stepCap = 16; toast('Nobody is closing: give the fleet its orders (X advances), then skip', 'prompt', null, true); } } }
-  if (S.time >= B.tlT) { B.tlT = S.time + 2; B.timeline.push([Math.round(S.time), Math.round(strength(0)), Math.round(strength(1)), countOf(0), countOf(1)]); } /* strength over time, for the after-action report */ resTick(); rainTick(); MO.tick(TC.T.engaged, [0, 1].map(t => B.res.some(r => r.team === t && !r.done))); TRN.tick();
+  if (S.time >= B.tlT) { B.tlT = S.time + 2; B.timeline.push([Math.round(S.time), Math.round(strength(0)), Math.round(strength(1)), countOf(0), countOf(1)]); } /* strength over time, for the after-action report */ resTick(); rainTick(); RS.tick(); MO.tick(TC.T.engaged, [0, 1].map(t => B.res.some(r => r.team === t && !r.done))); TRN.tick();
   if (S.time >= (B.opT || 0)) { B.opT = S.time + 1; const r = OPS.tick(clockT()); if (r && B.endT == null && B.diseng == null) { B.result = r; B.endT = 2.5; const good = (r.attWin && B.attTeam === 0) || (!r.attWin && B.defTeam === 0); toast(r.msg || `${bodyOf(B.cf.world).name} holds: the assault breaks off`, good ? 'good' : 'bad', null, true); } }
-  if (B.endT != null) { if (!B.aarShown) { B.aarShown = true; B.endT = B.cf.custom ? 1e9 : Math.max(B.endT, 8); /* a custom battle waits for the player's word */ showAAR(B.result); } B.endT -= dt; if (B.endT <= 0) finish(B.result); return; }
+  if (B.endT != null) { if (!B.aarShown) { B.aarShown = true; RS.settle(holderOf(B.result)); B.endT = B.cf.custom ? 1e9 : Math.max(B.endT, 8); /* a custom battle waits for the player's word */ showAAR(B.result); } B.endT -= dt; if (B.endT <= 0) finish(B.result); return; }
   if ((B.ui = (B.ui || 0) - dt) <= 0) { B.ui = .25; updBar(); }
   if (B.diseng != null) {
     // breaking contact: the fleet burns away from the enemy; whatever survives the burn gets clear
@@ -172,6 +174,17 @@ function writeBack(r0) {
   // back to the yards (more often than not); theirs come in as prize hulls, more rarely. Capital ships go up with
   // their reactors and a nuke leaves nothing, so neither is towed. Only a battle fought on the map does this
   const towable = s => s.dead && !s.recovered && !s.rained && !s.def.fighter && !s.def.shell && !s.def.static && s.def.capture !== false && !(s.def.cmd && (s.def.len || 0) >= 1500) && s.killKind !== 'nuke' && s.killKind !== 'blast';
+  // the commanders' fates come first, so that a fleet lost to the last hull does not roll for them again: killed with
+  // the flagship, saved in a pod (wounded: a few weeks if a ship reached the pod in the battle, longer if it drifted
+  // until the end), or held by the enemy
+  RS.settle(hold); const at = bodyOf(cf.world).name;
+  for (const t of out.tac || []) { const c = t.camp; if (c.state !== 'fleet') continue; const cf0 = C.fleets.find(x => x.id === c.fleet) || null, by = t.team === 0 ? foe : me, p = RS.podOf(t);
+    const sf = p && p.early && p.fate === 'saved' && fleetOf.get(p.ship.campRef), sv = sf && CM.cmdrOf(sf), saver = sv && sv !== c && sv.owner === c.owner ? sv : null; // the officer whose ship went for the pod is not forgotten (bonds.js)
+    if (t.state === 'aboard' && t.ship && !t.ship.dead && (t.ship.surrendered || t.ship.derelict) && hold != null && hold !== t.team) { t.state = 'captured'; t.heldBy = hold; } // her ship struck, and the enemy has the field
+    const taken = t.heldBy != null || t.state === 'captured';
+    if (t.state === 'dead') CM.kill(c, cf0, `${c.name} was killed at ${at}.`, null, by);
+    else if (t.state === 'pod' || (taken && p && by === 'neu')) CM.rescued(c, cf0, at, p && p.early ? p.how : null, !!(p && p.early)), saver && BD.rescued(saver, c, at); // raiders keep no prisoners out of the pods
+    else if (taken) { CM.capture(c, cf0, by, at); if (p && c.owner !== 'neu') CM.grieve(c, 'Left on the field', -8); } }
   for (const s of out.ships) {
     const r = s.campRef, fl = fleetOf.get(r); if (!r || !fl) continue;
     const origTeam = teamOf(fl.owner);
@@ -194,7 +207,7 @@ function writeBack(r0) {
       r.prize = true; to.ships.push(r); B.towed.prize++; continue; // listed on its own line, not among the prizes taken
     }
     const lost = (s.dead && !s.recovered) || s.surrendered || s.derelict;
-    if (lost) { B.lostV[origTeam] += s.def.value || s.def.cost || 50; if (!s.def.fighter && !s.def.shell) B.lostN++; fl.ships = fl.ships.filter(x => x !== r); CM.weary(fl.owner, (s.def.value || 50) / 700); if (!fl.ships.length) CM.fleetLost(fl, owner(1 - origTeam)); continue; }
+    if (lost) { B.lostV[origTeam] += s.def.value || s.def.cost || 50; if (!s.def.fighter && !s.def.shell) B.lostN++; fl.ships = fl.ships.filter(x => x !== r); CM.weary(fl.owner, (s.def.value || 50) / 700); if (!fl.ships.length) CM.fleetLost(fl, owner(1 - origTeam), hold === origTeam); continue; }
     const d = s.def; r.hp = Math.max(.05, s.hp / d.hp); r.crew = d.crew > 2 ? Math.max(.1, s.crew / d.crew) : 1;
     const ws = s.weapons.filter(x => !x.def.nuke && !x.def.pd); r.ammo = ws.length ? ws.reduce((a, x) => a + x.ammo / x.mag, 0) / ws.length : 1; r.rank = Math.max(r.rank || 0, s.rank || 0); r.battles = (r.battles || 0) + 1; r.kills = (r.kills || 0) + (s.kills || 0); if (s.mvp) { r.honours = (r.honours || 0) + 1; r.rank = Math.min(3, (r.rank || 0) + 1); /* the ship of the battle: her crew comes out of it a rank better */ CM.gainXp(CM.cmdrOf(fl), 10); if (r.honours >= 2 && !r.crewName) { r.crewName = crewName(); if (fl.owner === me) K.note(`The crew of the ${r.name || d.name} name themselves ${r.crewName}.`, 'gold'); } }
     r.sub = subOf(s); // damage that lasts: subsystems stay knocked about until a yard puts them right
@@ -206,8 +219,13 @@ function writeBack(r0) {
       r.crew = Math.min(r.crew, s.whole ? .7 : .35); to.ships.push(r); if (s.team === 0) captured++;
     }
   }
-  // the commanders' fates: killed with their flagship, escaped in a pod (wounded), or held by the enemy
-  for (const t of out.tac || []) { const c = t.camp; if (c.state !== 'fleet') continue; const cf0 = C.fleets.find(x => x.id === c.fleet) || null; if (t.state === 'dead') CM.kill(c, cf0, `${c.name} was killed at ${bodyOf(cf.world).name}.`, null, t.team === 0 ? foe : me); else if (t.state === 'pod') CM.wound(c, cf0, bodyOf(cf.world).name); else if (t.heldBy != null || t.state === 'captured') CM.capture(c, cf0, t.team === 0 ? foe : me, bodyOf(cf.world).name); }
+  // the veteran crews in the pods: ours wait for a new hull, the enemy's go with the crews that struck
+  const vets = [[], []]; for (const p of RS.R.pods) { if (!p.crew || !p.fate) continue; const fl = fleetOf.get(p.rec), f = fl && fl.owner; if (!f) continue;
+    if (p.fate === 'saved') { if (fl.ships.includes(p.rec)) continue; /* her own hull was towed home, and they are back aboard */ VT.home(f, p.crew); if (f === me) K.note(`${VT.cap(VT.nameOf(p.crew))} were saved at ${at}, and wait for a new ship.`, 'good', cf.world); }
+    else { vets[1 - p.team].push([f, p.crew]); if (f === me) K.note(`${VT.cap(VT.nameOf(p.crew))} were taken prisoner at ${at}.`, 'bad', cf.world); }
+    p.rec.rank = 0; delete p.rec.crewName; } // whoever has the hull now, her crew is not in it
+  for (const t of [0, 1]) { const L = vets[t], by = owner(t); if (!L.length || by === 'neu' || L[0][0] === 'neu') continue; const crews = L.map(x => x[1]), n = crews.reduce((a, v) => a + v.n, 0);
+    if (B.struck && B.struck.by === by) { B.struck.vets = crews; B.struck.crew += n; } else CQ.onStruck({ n: 0, crew: n, ids: [], by, foe: L[0][0], vets: crews }); }
   if (cf.withWorld) {
     const up = t => out.plats.filter(p => !p.dead && p.team === defTeam && p.type === t).length;
     w.gun = up('gunplat'); w.shield = up('shieldplat');
@@ -249,7 +267,7 @@ function finish(r) {
   if (cf.assault && !r.taken) { const left = OPS.garrisonLeft(); K.assaultFailed(w, left != null ? left : w.garrison, B.me); }
   if (!cf.quest && !cf.assault) K.afterBattle(res);
   else { CM.battleFate(Object.assign({}, res, { wins: res.attWin ? cf.atts : cf.defs, loses: res.attWin ? cf.defs : cf.atts })); if (cf.assault && !r.taken && !w.siege && K.hostile(B.me, w.owner) && K.cfOwn(cf, B.me).some(f => f.ships.length)) K.newSiege(w, B.me); }
-  const done = B.resolve; B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
+  const done = B.resolve; B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); RS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
   S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
   enterStrat(); done(res);
 }
@@ -257,20 +275,22 @@ function finish(r) {
 function finishCustom(r) {
   const { out, attTeam, resolve, cf } = B, ships = t => out.ships.filter(s => B.teamOf(B.fleetOf.get(s.campRef).owner) === t && !s.def.fighter && !s.def.shell), L = [ships(0), ships(1)];
   const res = { custom: true, world: cf.world, again: !!B.again, left: !!r.left, won: r.attWin === (attTeam === 0) && !r.withdrew && !r.left, lost: L.map((A, t) => A.filter(s => s.dead || s.surrendered || s.derelict || s.team !== t).length), of: L.map(A => A.length), t: Math.round(S.time) };
-  B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
+  B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); RS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
   S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep'); resolve(res);
 }
 // the after-action report: who did the killing, who was lost, what became of the commanders
+const podFate = (t, taken) => { const p = RS.podOf(t); return taken ? (p && !p.early ? 'taken prisoner in an escape pod' : p ? `taken prisoner by the ${p.how}` : 'taken prisoner') : p && p.early ? `picked up by the ${p.how}, wounded` : 'saved from an escape pod, wounded'; };
 function aarOf(r) {
+  RS.settle(holderOf(r));
   const { out, fleetOf, me } = B, side = s => { const fl = fleetOf.get(s.campRef); return fl ? (fl.owner === me ? 0 : 1) : s.team; };
   const row = s => ({ name: s.title || s.def.name, cls: s.def.name, kills: s.kills || 0, dmg: Math.round(s.dmg || 0), killed: s.killed || [], lost: (s.dead && !s.recovered) || s.surrendered || side(s) !== s.team });
   const ours = out.ships.filter(s => s.campRef && side(s) === 0 && !s.def.fighter && !s.def.shell);
   const best = ours.filter(s => s.kills || s.dmg > 50).sort((a, b) => (b.killV || 0) - (a.killV || 0) || (b.dmg || 0) - (a.dmg || 0));
   if (best[0]) best[0].mvp = true;
-  const fate = t => t.state === 'dead' ? 'killed' : t.state === 'pod' ? 'got clear in an escape pod, wounded' : (t.heldBy != null || t.state === 'captured') ? 'taken prisoner' : 'came through';
+  const fate = t => t.state === 'dead' ? 'killed' : t.state === 'pod' ? podFate(t) : (t.heldBy != null || t.state === 'captured') ? podFate(t, true) : 'came through';
   const D = MO.doc();
   return { mvp: best[0] ? row(best[0]) : null, honours: best.slice(1, 4).map(row), t: Math.round(S.time), rout: MO.M.rout.map(x => x != null), esc: MO.M.esc.slice(), broke: MO.M.broke.slice(), surr: MO.M.prizes,
-    cmdrs: (out.tac || []).map(t => ({ name: t.name, ours: t.team === 0, fate: fate(t) })), field: TRN.info().name, foe: MO.M.lead ? `${MO.M.lead.name} (${D.name})` : null,
+    cmdrs: (out.tac || []).map(t => ({ name: t.name, ours: t.team === 0, fate: fate(t), saved: t.state === 'pod' })), crews: RS.lines().filter(l => !l.cmdr), field: TRN.info().name, foe: MO.M.lead ? `${MO.M.lead.name} (${D.name})` : null,
     orders: ordersThatMattered(), convoy: OPS.OP.kind ? { kind: OPS.OP.kind, got: OPS.OP.got, lost: OPS.OP.lost, of: OPS.OP.convoy.length } : null, held: !!r.held, champs: [...(B.champDead || [])].map(a => a.name), foeOwner: B.foe, ...whyOf() };
 }
 // U5: for each order, how the exchange of fire went in the 25 seconds after it against the 25 before (or, for the
@@ -316,6 +336,7 @@ function showAAR(r) {
     ${W.swing ? `<div class="asw">${W.swing.text}</div>` : ''}
     <div class="acols"><div><div class="ac">Our fire · ${f(W.dmgTotal[0])}</div>${bars(0)}</div><div><div class="ac">Theirs · ${f(W.dmgTotal[1])}</div>${bars(1)}</div></div>
     <div class="ast">EMP: ours lost ${W.empSec[0]} ship-seconds, theirs ${W.empSec[1]} · Ordnance spent ${f(W.ordSpent[0])} / ${f(W.ordSpent[1])}</div>
+    ${RS.lines().length ? `<div class="apods"><div class="ac">Escape pods</div>${RS.lines().slice(0, 6).map(l => `<div class="${l.ours === l.saved ? 'good' : 'bad'}">${RS.lineText(l)}</div>`).join('')}</div>` : ''}
     ${B.cf.custom ? '<button class="btn go" data-aar="again">Fight again ▸</button> <button class="btn" data-aar="go">Change the battle</button>' : '<button class="btn go" data-aar="go">Continue ▸</button>'}`;
   el.classList.remove('hide');
 }
@@ -347,7 +368,7 @@ export function autoRest() {
   if (B.cf.custom) { finishCustom({ attWin: false, left: true }); return; } // no war to settle: the button leaves the battle
   // hand the rest of the fight to the dice: what has happened so far stands
   const { cf } = B; writeBack();
-  opsPay(null); music(0); S.follow = null; if (S.camReset) S.camReset(); const done = B.resolve; B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
+  opsPay(null); music(0); S.follow = null; if (S.camReset) S.camReset(); const done = B.resolve; B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); RS.teardown(); S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
   let res;
   if (!K.cfFleets(cf, cf.att).length) { res = { attWin: false, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, space: cf.space }; K.afterBattle(res); }
   else if (!K.cfFleets(cf, cf.def).length && !cf.withWorld) { res = { attWin: true, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, space: cf.space }; K.afterBattle(res); }
@@ -409,6 +430,7 @@ function buildBar() {
     wb.addEventListener('click', e => { const c = e.target.closest('[data-ba]'); if (!c || !B) return; const k = c.dataset.ba;
       if (k === 'bomb') { const r = OPS.bombStart(0); if (!r.ok) toast(r.why, 'bad', null, true); updBar(); }
       else if (k === 'rain') useAb('rain');
+      else if (k === 'pod') { const p = RS.R.pods.find(q => q.id === +c.dataset.pid); if (p && !p.ship) RS.send(p); }
       else if (k === 'deck') { const t = S.ships.find(s => s.id === +c.dataset.sid); if (t) { S.selection = t.team === 0 ? [t] : []; if (t.team !== 0) S.inspect = t; S.cam.x = t.x; S.cam.y = t.y; S.follow = null; } } });
     wb.addEventListener('mouseover', e => { const o = $('bobj'); if (o) o.classList.toggle('peek', !!e.target.closest('.ochips')); });
     wb.addEventListener('mouseleave', () => { const o = $('bobj'); if (o) o.classList.remove('peek'); }); }
@@ -446,6 +468,8 @@ function objChips(clock) {
   if (B.rain && B.rain.stage === 2 && !B.rain.done) { const G = B.rain, ours = G.team === 0, fly = G.storks.filter(s => !s.landedT && !s.lostT && !s.descT).length, desc = G.storks.filter(s => !s.landedT && !s.lostT && s.descT).length;
     chip(ours ? (G.A > G.D ? 'on' : 'warn') : (G.A > G.D ? 'bad' : 'warn'), `Ground · ${ours ? 'our legions' : 'their legions'} ${Math.round(G.A / 5 / G.mul).toLocaleString()} vs ${Math.round(G.D / 5).toLocaleString()}`, 'The fight on the surface: the world falls when the garrison is gone; the Rain fails when the legions are');
     if (G.storks.length) chip(ours ? (G.lost ? 'warn' : 'on') : 'warn', `Storks · ${G.landed} landed${desc ? ' · ' + desc + ' in the atmosphere' : ''}${fly ? ' · ' + fly + ' flying' : ''}${G.lost ? ' · ' + G.lost + ' lost' : ''}`, ours ? 'Keep the corridor clear: anything in it can shoot them down' : 'Their dropships: shoot them down before they land'); }
+  for (const p of RS.loose().sort((a, b) => !!b.c - !!a.c || a.team - b.team).slice(0, 3)) { const go = S.ships.find(s => s.team === 0 && !s.dead && ((s.order && s.order.pod === p) || (s.pend && s.pend.order && s.pend.order.pod === p))), who = RS.podName(p);
+    C2.push(`<span class="oc ${go ? 'on' : p.team === 0 ? 'warn' : 'go'}" data-ba="pod" data-pid="${p.id}" title="${p.team === 0 ? 'Ours' : 'The enemy’s'}, adrift in an escape pod from the ${p.from}. ${go ? `The ${go.title || go.def.name} is on her way.` : 'Click to send the nearest escort, or right-click the pod with a ship selected.'} A warship within ${RS.PICK_R} km takes it aboard. Whoever holds the field at the end gathers up the rest."><i></i>${p.team === 0 ? 'Pick up' : 'Take'} ${who}${go ? ' · under way' : ''}</span>`); }
   if (MO.M.rout[1] != null) chip('done', 'The enemy is broken', 'Run them down, or finish it');
   const h = C2.join(''); if (el._h !== h) { el._h = h; el.innerHTML = h; }
   const ck = $('bclk'); if (ck) { ck.textContent = clock; ck.title = B.space ? 'Time left before the intercepted fleet slips away' : B.defTeam === 0 ? 'Time the defence must hold' : 'Time before the attack breaks off'; }

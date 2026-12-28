@@ -227,13 +227,17 @@ export function battleFate(res) {
   tidy();
 }
 export function wound(c, f, nm) { if (c.state === 'dead') return; c.wounded = 3 + Math.floor(rnd() * 4); c.woundT = C.turn; c.state = 'pool'; c.fleet = null; if (f) f.cmdr = null; if (c.owner === C.player) note(`${c.name} was wounded at ${nm} and is out of the war for ${c.wounded} weeks.`, 'bad'); }
+// brought in from an escape pod: hurt, and sooner back at work if a ship reached the pod while the battle was on
+export function rescued(c, f, nm, ship, early) { if (c.state === 'dead') return; c.wounded = early ? 1 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 3); c.woundT = C.turn; c.state = 'pool'; c.fleet = null; if (f) f.cmdr = null; grieve(c, 'Pulled from the wreck', 8);
+  if (c.owner === C.player) note(`${c.name}’s escape pod was picked up ${ship ? `by the ${ship} ` : ''}at ${nm}: wounded, and back in ${c.wounded} week${c.wounded > 1 ? 's' : ''}.`, 'good'); }
 export const FATE = []; // story listens here: fn(kind, commander, by)
 const fate = (k, c, by) => { try { heirFate(k, c, by); } catch (e) { console.error(e); } for (const h of FATE) try { h(k, c, by); } catch (e) { console.error(e); } };
 export function capture(c, f, by, nm) { if (c.state === 'dead' || c.state === 'captured') return; houseNudge(c, -3); c.chainW = 0; const fl0 = f || (c.fleet && C.fleets.find(x => x.id === c.fleet)); c.state = 'captured'; c.captor = by; c.fleet = null; if (fl0) fl0.cmdr = null; fate('capture', c, by); if (c.lore || c.rank >= 2) chron('capture', `${c.name} is taken prisoner by ${BLOC_NAME[by] || 'raiders'}.`, null, c.owner); note(`${c.name} was taken prisoner by ${BLOC_NAME[by]} at ${nm}.`, c.owner === C.player ? 'bad' : by === C.player ? 'good' : '', res0(nm), c.owner === C.player || by === C.player ? { title: c.name + ' captured', kind: 'fall' } : null); }
 export function kill(c, f, msg, ev, by) { if (c.state === 'dead') return; if (c.owner !== 'neu') houseNudge(c, -4); const fl0 = f || (c.fleet && C.fleets.find(x => x.id === c.fleet)); c.state = 'dead'; c.fleet = null; if (fl0) fl0.cmdr = null; note(msg, c.owner === C.player ? 'bad' : 'gold', null, ev || (c.lore && (c.owner === C.player || c.rank >= 2) ? { title: c.name + ' is dead', kind: 'death' } : null)); fate('kill', c, by); if (c.lore || c.rank >= 2 || RU.isRoyal(c)) chron('death', msg, null, c.owner); }
 const res0 = () => null;
 // a whole fleet lost in battle: the commander may get away in a pod
-export function fleetLost(f, by) { const c = cmdrOf(f); if (!c) return; const r = rnd(); if (r < .45) wound(c, null, 'the battle'); else if (r < .75 && by !== 'neu') capture(c, null, by, 'the battle'); else kill(c, null, `${c.name} went down with the ${f.name}.`, null, by); }
+// held: their own side has the field, and finds the pod; else the enemy most likely does, unless an escort got there first
+export function fleetLost(f, by, held = false) { const c = cmdrOf(f); if (!c) return; const r = rnd(); if (r < (held ? .75 : .3)) rescued(c, null, 'the battle'); else if (r < .75 && !held && by !== 'neu') capture(c, null, by, 'the battle'); else kill(c, null, `${c.name} went down with the ${f.name}.`, null, by); }
 
 // ---------------------------------------------------------------- supply and attrition
 const sys = id => { const b = bodyOf(id); return b.parent != null ? BODIES[b.parent].id : b.id; };

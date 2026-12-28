@@ -1068,6 +1068,8 @@ body.battle #grpp{top:64px}
 body.battle #bobj{top:62px;padding:5px 10px;min-width:0;max-width:760px;background:transparent;border:0;clip-path:none}
 #bobj .ochips{display:flex;flex-wrap:wrap;justify-content:center;gap:5px}
 #bobj .oc{display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:3px 9px 3px 7px;background:rgba(10,11,16,.86);border:1px solid rgba(255,255,255,.1);color:var(--txt);white-space:nowrap;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+#bobj .oc[data-ba=pod]{cursor:pointer}
+#baar .apods{margin:6px 0 10px;font-size:12.5px;line-height:1.45}#baar .apods .good{color:var(--good,#9be8a8)}#baar .apods .bad{color:var(--bad,#ff8a7a)}
 #bobj .oc i{width:8px;height:8px;transform:rotate(45deg);background:var(--gold-hi);flex:none}
 #bobj .oc.on i{background:var(--gold-hi);box-shadow:0 0 6px var(--gold-hi)}
 #bobj .oc.done{color:#bfeec6}#bobj .oc.done i{background:#8fd39a}

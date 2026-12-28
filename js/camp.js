@@ -18,6 +18,7 @@ import * as TRN from './terrain.js';
 import * as RV from './rivals.js';
 import * as BD from './bonds.js';
 import * as PW from './planetwar.js';
+import * as VT from './veterans.js';
 export const onCapture = (w, by, base) => EC.onCapture(w, by, base);
 // a world has changed hands by force: its conqueror decides what to do with it (conquest.js)
 export const worldTaken = (w, by, old, how) => CQ.onTaken(w, by, old, how);
@@ -577,7 +578,7 @@ export function refit(fl, ids, k) {
 export const recommissionCost = (f, s) => { const d = defsOf(f)[s.t] || DEFS[s.t] || {}; return { alloy: Math.round(((d.ore || 60) + ((EC.HULL[s.t] || {}).alloy || 0)) * .33), man: Math.round((1 - (s.crew ?? 0)) * (d.crew || 10)) }; };
 export function recommission(f, s) {
   const r = C.fac[f] && C.fac[f].res, c = recommissionCost(f, s); if (!r || !canPay(r, c)) return false;
-  pay(r, c); s.prize = false; s.crew = 1; C.stats = C.stats || {}; C.stats.recommissioned = C.stats.recommissioned || {}; C.stats.recommissioned[f] = (C.stats.recommissioned[f] || 0) + 1; return true;
+  pay(r, c); s.prize = false; s.crew = 1; VT.berth(f, s, s.name || (defsOf(f)[s.t] || DEFS[s.t]).name); C.stats = C.stats || {}; C.stats.recommissioned = C.stats.recommissioned || {}; C.stats.recommissioned[f] = (C.stats.recommissioned[f] || 0) + 1; return true;
 }
 export const scrapValue = (f, s) => { const d = defsOf(f)[s.t] || DEFS[s.t] || {}; return { ore: 0, alloy: Math.round(((d.ore || 60) * .55 + ((EC.HULL[s.t] || {}).alloy || 0) * .25) * (.4 + .6 * s.hp)) }; };
 export function scrapPrizes(fl, ids) {
@@ -771,7 +772,11 @@ export function autoResolve(cf) {
   const w = C.worlds[cf.world], sides = sidesOf(cf, false), res = resolveCore(sides, cf.world, rnd), attWin = res.win === 0;
   let lostV = 0; for (const i of [0, 1]) for (const s of res.dead[i]) { const o = sides[i].own.get(s) || sides[i].o; CM.weary(o, sval(o, s) / 700); lostV += sval(o, s); }
   leaveWrecks(cf, lostV, res.dead[0].length + res.dead[1].length);
-  for (const f of cfFleets(cf)) if (f.ships.length && f.ships.every(s => s.hp <= 0)) CM.fleetLost(f, (sideOf(cf, cf.att) || [cf.att]).includes(f.owner) ? cf.def : cf.att);
+  // pods: whoever holds the field finds them (rescue.js plays this out when the battle is fought)
+  for (const i of [0, 1]) { const held = i === res.win, by = i === 0 ? cf.def : cf.att, got = []; let from = null;
+    for (const s of res.dead[i]) { const o = sides[i].own.get(s) || sides[i].o, d = defsOf(o)[s.t] || DEFS[s.t] || {}; if (VT.lost(o, s, d.name, (d.crew || 0) * .5, held, got, rnd)) from = from || o; }
+    if (got.length && by !== 'neu' && from !== 'neu') CQ.onStruck({ n: 0, crew: got.reduce((a, v) => a + v.n, 0), ids: [], by, foe: from, vets: got }); }
+  for (const f of cfFleets(cf)) if (f.ships.length && f.ships.every(s => s.hp <= 0)) { const a = (sideOf(cf, cf.att) || [cf.att]).includes(f.owner); CM.fleetLost(f, a ? cf.def : cf.att, a === attWin); }
   for (const f of C.fleets) f.ships = f.ships.filter(s => s.hp > 0);
   if (cf.withWorld) {
     // the attacker's guns fall on the platforms too; a beaten attacker still knocks some out
@@ -1177,7 +1182,7 @@ export function finishTurn() {
       if (w.gq && w.gq.length && !w.siege && !EC.yardsStalled(w)) { const q = w.gq[0]; if (--q.left <= 0) { w.gq.shift(); const fl = fleetsAt(id, w.owner).find(f => !f.transit && genRoom(f) > (f.gens || 0));
         if (fl) fl.gens = (fl.gens || 0) + 1; else w.gens = (w.gens || 0) + 1;
         if (w.owner === C.player) note(`${nm}: a field generator is finished${fl ? ` and taken aboard ${fl.name}` : '. It waits in the depot for a fleet with troopships or Storks to carry it'}.`, '', id); } }
-      if (w.sq.length && !w.siege && !EC.yardsStalled(w)) { const q = w.sq[0]; if (--q.left <= 0) { w.sq.shift(); let fl = fleetsAt(id, w.owner).find(f => !f.orders && !f.garrison && f.ships.length < CM.capOf(f)); if (!fl) fl = fleet(w.owner, id, {}, null); const ns = newShip(q.t); if (q.cls && TE.classById(w.owner, q.cls)) ns.cls = q.cls; ns.crew = EC.crewOnLaunch(w); fl.ships.push(ns); if (w.owner === C.player) note(`${nm}: a new ${q.cls && TE.classById(w.owner, q.cls) ? TE.classById(w.owner, q.cls).name + '-class ' : ''}${defsOf(w.owner)[q.t].name} joins ${fl.name}.`, 'good', id); } }
+      if (w.sq.length && !w.siege && !EC.yardsStalled(w)) { const q = w.sq[0]; if (--q.left <= 0) { w.sq.shift(); let fl = fleetsAt(id, w.owner).find(f => !f.orders && !f.garrison && f.ships.length < CM.capOf(f)); if (!fl) fl = fleet(w.owner, id, {}, null); const ns = newShip(q.t); if (q.cls && TE.classById(w.owner, q.cls)) ns.cls = q.cls; ns.crew = EC.crewOnLaunch(w); fl.ships.push(ns); if (w.owner === C.player) note(`${nm}: a new ${q.cls && TE.classById(w.owner, q.cls) ? TE.classById(w.owner, q.cls).name + '-class ' : ''}${defsOf(w.owner)[q.t].name} joins ${fl.name}.`, 'good', id); VT.berth(w.owner, ns, defsOf(w.owner)[q.t].name); } }
     }
     { const grow = Math.max(0, Math.min(garrisonCap(w) - w.garrison, 150 + 100 * w.lv.barracks + (!w.siege && w.owner !== 'neu' && fleetsAt(id, w.owner).length ? 300 : 0))), r = w.owner !== 'neu' && C.fac[w.owner].res, keep = r && C.fac[w.owner].ai && !frontier(w) && w.id !== CAPITAL[w.owner] && !w.siege ? 10000 : 0, g = r ? Math.min(grow, Math.max(0, r.man - keep)) : grow; if (w.war) w.war.recruit = g; else w.garrison += g; if (r) r.man -= g; } // at war on the surface, the week's recruits join the cities' armies (planetwar weekEnd) // garrisons are raised from the realm's manpower; an AI keeps a reserve for its ships rather than fill quiet worlds' barracks
     w.gov = Math.min(1, w.gov + (w.siege ? 0 : .15));

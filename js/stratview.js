@@ -37,6 +37,8 @@ import * as PA from './parley.js';
 import * as RV from './rivals.js';
 import * as BD from './bonds.js';
 import { faceSVG } from './faces.js';
+import * as RS from './rescue.js';
+import * as VT from './veterans.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -723,8 +725,9 @@ async function takeUI(p) {
   const [k, gid] = String(v || 'occupy').split(':'); const e = CQ.applyTake(w, me, k, p.old, gid); if (e) toastS(e, 'bad'); refresh();
 }
 async function crewsUI(p) {
-  const v0 = CQ.crewValue(p), ch = Object.entries(CQ.CREWS).map(([k, X]) => [k, X.name, X.desc + (k === 'exchange' ? ` (+${fmt(v0.man)} manpower)` : k === 'ransom' ? ` (+${v0.inf} influence)` : '')]);
-  const v = await modal(`<div class="evart war"></div><div class="kicker">${date(C.turn)}</div><h2>The struck crews</h2><p>${p.n} ship${p.n > 1 ? 's' : ''} of ${K.BLOC_NAME[p.foe]} struck ${p.n > 1 ? 'their' : 'her'} colours to us: about ${fmt(p.crew)} officers and crew are in our hands, and their hulls are prizes. What becomes of the crews?</p><div class="echoices">${ch.map(([k, t, d], i) => `<button class="btn ${i === 0 ? 'go' : ''}" data-m="${k}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join('')}</div>`, [], { cls: 'event' });
+  const VL = p.vets || [];
+  const v0 = CQ.crewValue(p), ch = Object.entries(CQ.CREWS).map(([k, X]) => [k, X.name, (k === 'press' && !p.n ? 'Put them aboard the next hulls we launch, under guard.' : X.desc) + (k === 'exchange' ? ` (+${fmt(v0.man)} manpower)` : k === 'ransom' ? ` (+${v0.inf} influence)` : '')]);
+  const v = await modal(`<div class="evart war"></div><div class="kicker">${date(C.turn)}</div><h2>${p.n ? 'The struck crews' : 'Prisoners from the pods'}</h2><p>${p.n ? `${p.n} ship${p.n > 1 ? 's' : ''} of ${K.BLOC_NAME[p.foe]} struck ${p.n > 1 ? 'their' : 'her'} colours to us: about ${fmt(p.crew)} officers and crew are in our hands, and their hulls are prizes. ` : ''}${VL.length ? `We hold ${VL.length} veteran crew${VL.length > 1 ? 's' : ''} of ${K.BLOC_NAME[p.foe]}, taken from escape pods: ${VL.map(v => `${esc(VT.nameOf(v))} (${VT.RANKS[v.rank]})`).join(', ')}. Pressed, they crew the next ships we launch, a rank the worse for it. Sent back, they will fight us again. ` : ''}What becomes of them?</p><div class="echoices">${ch.map(([k, t, d], i) => `<button class="btn ${i === 0 ? 'go' : ''}" data-m="${k}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join('')}</div>`, [], { cls: 'event' });
   CQ.applyCrews(p, CREWK.includes(v) ? v : 'press'); refresh();
 }
 const CREWK = Object.keys(CQ.CREWS);
@@ -872,7 +875,7 @@ function drawList() {
   const me = C.player, tab = V.list;
   let h = `<div class="ltabs"><button class="${tab === 'fleets' ? 'on' : ''}" data-tab="fleets">Fleets</button><button class="${tab === 'worlds' ? 'on' : ''}" data-tab="worlds">Worlds</button><button class="${tab === 'cmdrs' ? 'on' : ''}" data-tab="cmdrs">Commanders</button><button class="btn ico x" data-a="list">✕</button></div><div class="lbody">`;
   if (tab === 'fleets') h += C.fleets.filter(f => f.owner === me).map(f => `<div class="lrow2" data-selfl="${f.id}"><b>${esc(f.name)}</b><span>${f.ships.length} ships · ${fmt(K.fleetStr(f))}</span><em>${f.transit ? '→ ' + nm(f.transit.to) + ' · ' + f.transit.left + ' wk' : nm(f.at)}</em></div>`).join('') || '<div class="ihint">No fleets.</div>';
-  else if (tab === 'cmdrs') { const L = C.cmdrs.filter(c => c.owner === me && c.state !== 'dead'); h += `<div class="lraise"><button class="btn sm" data-a="raise" data-tip="${tipA('Raise a new Legate: 600 He-3, 3,000 manpower and 25 influence')}">Raise an officer</button><button class="btn sm" data-a="bonds" data-tip="${tipA('Who in the officer corps are friends, and who cannot stand each other')}">Loyalties and feuds</button></div>` + L.map(c => { const f = C.fleets.find(x => x.id === c.fleet); return `<div class="lcm" ${f ? `data-selfl="${f.id}"` : ''}>${cmdrCard(c, me)}<em>${c.state === 'captured' ? 'Prisoner of ' + K.BLOC_NAME[c.captor] : f ? 'Commands ' + esc(f.name) : c.state === 'gov' ? 'Governor of ' + c.region : c.wounded ? 'Recovering' : 'In the officer corps'}</em></div>`; }).join(''); }
+  else if (tab === 'cmdrs') { const L = C.cmdrs.filter(c => c.owner === me && c.state !== 'dead'); h += `<div class="lraise"><button class="btn sm" data-a="raise" data-tip="${tipA('Raise a new Legate: 600 He-3, 3,000 manpower and 25 influence')}">Raise an officer</button><button class="btn sm" data-a="bonds" data-tip="${tipA('Who in the officer corps are friends, and who cannot stand each other')}">Loyalties and feuds</button></div>` + (VT.waiting(me).length ? `<div class="lcm"><em>Veteran crews saved from lost ships, waiting for the next hull we launch: ${VT.waiting(me).map(v => `${esc(VT.nameOf(v))} (${VT.RANKS[v.rank]})`).join(', ')}</em></div>` : '') + L.map(c => { const f = C.fleets.find(x => x.id === c.fleet); return `<div class="lcm" ${f ? `data-selfl="${f.id}"` : ''}>${cmdrCard(c, me)}<em>${c.state === 'captured' ? 'Prisoner of ' + K.BLOC_NAME[c.captor] : f ? 'Commands ' + esc(f.name) : c.state === 'gov' ? 'Governor of ' + c.region : c.wounded ? 'Recovering' : 'In the officer corps'}</em></div>`; }).join(''); }
   else h += Object.values(C.worlds).filter(w => w.owner === me).map(w => { const y = K.yieldOf(w);
     return `<div class="lrow2" data-selw="${w.id}"><b>${nm(w.id)}${w.id === K.CAPITAL[me] ? ' ★' : ''}${w.siege ? ' <i class=bad>⚔</i>' : ''}</b><span>Loyalty ${Math.round(w.loyalty)}% · ${fmt(w.garrison)} troops</span><em>He ${sgn(y.he)} · Ore ${sgn(y.ore)}${w.bq.length ? ' · ⌂ ' + w.bq[0].left + 'wk' : ''}${w.sq.length ? ' · ⚒ ' + w.sq.length : ''}</em></div>`; }).join('');
   $('slist').innerHTML = h + `</div>`;
@@ -1708,7 +1711,8 @@ function aarHTML(A, meSide) {
   if (A.prizes) ev.push(`<span class="good">${A.prizes} prize${A.prizes > 1 ? 's' : ''} taken${A.surr ? ` (${A.surr} struck their colours to us)` : ''}</span>`);
   if (A.held) ev.push(`<span class="good">We held the orbit until the assault broke off</span>`);
   if (A.convoy) ev.push(`<span class="${A.convoy.got ? 'good' : 'bad'}">${A.convoy.kind === 'evac' ? 'Evacuation' : 'Relief convoy'}: ${A.convoy.got} of ${A.convoy.of} transports through${A.convoy.lost ? `, ${A.convoy.lost} lost` : ''}</span>`);
-  for (const c of A.cmdrs) ev.push(`<span class="${c.fate === 'came through' ? '' : c.ours ? 'bad' : 'good'}">${c.ours ? '' : 'Enemy: '}${esc(c.name)} ${c.fate}</span>`);
+  for (const c of A.cmdrs) ev.push(`<span class="${c.fate === 'came through' ? '' : c.ours === !!c.saved ? 'good' : 'bad'}">${c.ours ? '' : 'Enemy: '}${esc(c.name)} ${c.fate}</span>`);
+  for (const l of A.crews || []) ev.push(`<span class="${l.ours === l.saved ? 'good' : 'bad'}">${esc(RS.lineText(l))}</span>`);
   for (const n of A.champs) ev.push(`<span class="bad">The champion ${esc(n)} fell in a duel</span>`);
   const hon = h => `<div class="hon ${h.lost ? 'lost' : ''}"><b>${esc(h.name)}</b><i>${esc(h.cls)}</i><span>${h.kills} kill${h.kills === 1 ? '' : 's'} · ${fmt(h.dmg)} damage${h.lost ? ' · lost' : ''}</span></div>`;
   const nW = n => ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'][n] || String(n);

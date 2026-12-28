@@ -1062,7 +1062,8 @@ export function recallCommander(c) { if (c.state !== 'aboard' || !c.ship) return
 function shock(team, x, y, R, amt) { for (const o of S.ships) if (o.team === team && !o.dead && o.def.crew > 2 && !o.def.static && hyp(o.x - x, o.y - y) < R) o.loy = Math.max(loyFloor(o), o.loy - amt * resist(o)); }
 function commanderLost(c, ship, cause) {
   ship.cmdr = null; c.ship = null;
-  if (cause === 'ship' && Math.random() < .4) { c.state = 'pod'; c.timer = 90; if (c.team === 0) toast(c.name + "'s escape pod got clear · back in service in 90 s", ''); else toast('Enemy commander ' + c.name + ' escaped in a pod', ''); if (S.hooks && S.hooks.banner) S.hooks.banner(c.team === 0 ? 'gold' : 'bad', 'Escape pod', c.name, c.team === 0 ? 'got clear of the wreck: back in service in 90 seconds' : 'got clear of the wreck: their commander lives to fight again'); }
+  const adrift = !!(S.hooks && S.hooks.pods); // a campaign or custom battle: the pod drifts until somebody picks it up (rescue.js)
+  if (cause === 'ship' && Math.random() < (!adrift ? .4 : ship.killKind === 'nuke' ? .35 : .75)) { c.state = 'pod'; c.timer = 90; toast(adrift ? `${c.name}'s escape pod is clear and adrift` : c.team === 0 ? c.name + "'s escape pod got clear · back in service in 90 s" : 'Enemy commander ' + c.name + ' escaped in a pod', ''); if (S.hooks && S.hooks.banner) S.hooks.banner('gold', 'Escape pod', c.name, c.team === 0 ? 'adrift: send a ship to pick the pod up, or hold the field' : 'adrift: reach the pod first, or hold the field, and we have a prisoner'); }
   else { c.state = 'dead'; toast((c.team === 0 ? '' : 'Enemy commander ') + c.name + ' has fallen', c.team === 0 ? 'bad' : 'good'); }
   shock(c.team, ship.x, ship.y, 2000, .12);
   if (!ship.dead) ship.loy = Math.max(0, ship.loy - .3 * resist(ship));
@@ -1163,7 +1164,7 @@ function destroy(s, byTeam, src) {
     else if (byTeam === 0 && s.def.capture && !(S.hooks && S.hooks.kill)) toast('Destroyed: enemy ' + s.def.name + who, 'good', { x: s.x, y: s.y }, big);
     const g = s.group; if (s.team === 0 && g && g.members.every(m => m.dead || m === s)) toast('Battle group ' + g.name + ' destroyed', 'bad', { x: s.x, y: s.y }, true);
   }
-  if (s.cmdr) commanderLost(s.cmdr, s, 'ship');
+  { const c = s.cmdr; if (c) commanderLost(c, s, 'ship'); if (S.hooks && S.hooks.pods) S.hooks.pods(s, c); }
   if (s.team === 0 && !s.def.static) { S.stats.lost++; S.stats.crewLost += s.crew; }
   if (s.team !== 0 && byTeam === 0) S.stats.kills++;
   for (const o of S.ships) if (o.docked && o.docked.t === s) { o.docked = null; setIdle(o); }

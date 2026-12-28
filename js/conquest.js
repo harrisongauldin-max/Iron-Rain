@@ -9,6 +9,7 @@ import * as RU from './rulers.js';
 import * as CM from './command.js';
 import * as IN from './intel.js';
 import * as SR from './starts.js';
+import * as VT from './veterans.js';
 
 const rnd = Math.random, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const nm = id => bodyOf(id).name;
@@ -91,16 +92,20 @@ export const CREWS = {
   ransom: { name: 'Ransom them', desc: 'Let their Houses and families buy them back: influence.' },
   space: { name: 'Space them', desc: 'Out of the airlocks, in sight of their fleet. Their crews will break sooner against us for twelve weeks; every court thinks the worse of us.' },
 };
-export const crewValue = p => ({ man: Math.round(p.crew * .45), inf: Math.round(6 + p.n * 5) });
+export const crewValue = p => ({ man: Math.round(p.crew * .45), inf: Math.round(6 + (p.n + (p.vets || []).length) * 5) });
 // p: { n, crew, foe, ids: [prize ship ids], by }
 export function onStruck(p) {
-  if (!p || !p.n) return;
-  if (human(p.by)) { C.crewPend = p; return; }
+  if (!p || !(p.n || (p.vets && p.vets.length))) return;
+  if (human(p.by)) { const q = C.crewPend; // two battles in one week: one question for each enemy
+    if (q && q.foe === p.foe) { q.n += p.n; q.crew += p.crew; q.ids = (q.ids || []).concat(p.ids || []); q.vets = (q.vets || []).concat(p.vets || []); return; }
+    if (q) applyCrews(q, 'ransom'); C.crewPend = p; return; }
   const D = RU.docOf(p.by); applyCrews(p, D.crews || 'press');
 }
 export function applyCrews(p, k) {
   const r = C.fac[p.by] && C.fac[p.by].res, v = crewValue(p), me = p.by === C.player; if (!r || !CREWS[k]) return;
   const ships = C.fleets.flatMap(f => f.owner === p.by ? f.ships : []).filter(s => (p.ids || []).includes(s.id));
+  // veteran crews taken from their pods: pressed, they fight for us a rank the worse for it; sent back, they are the enemy's again
+  const vets = p.vets || []; if (k === 'press') for (const v of vets) VT.home(p.by, { ...v, rank: Math.max(1, v.rank - 1), honours: 0, crewName: null }); else if (k !== 'space') for (const v of vets) VT.home(p.foe, v);
   if (k === 'press') for (const s of ships) s.crew = Math.max(s.crew, .33);
   else if (k === 'exchange') r.man += v.man;
   else if (k === 'ransom') r.inf += v.inf;
@@ -110,8 +115,8 @@ export function applyCrews(p, k) {
     for (const o of POW) if (o !== p.by && o !== p.foe && C.fac[o].alive) P.addOpinion(o, p.by, 'spacedx', 'Spaces prisoners', -5, .1, 20);
     P.react(p.by, 'bombard', .8);
   }
-  const what = { press: `pressed into service aboard the prizes`, exchange: `exchanged: +${v.man.toLocaleString()} manpower comes home`, ransom: `ransomed to their Houses: +${v.inf} influence`, space: `spaced, in sight of their fleet. ${BLOC_NAME[p.foe]}'s crews will remember it` }[k];
-  note(`The crews of ${p.n} struck ship${p.n > 1 ? 's' : ''} are ${what}.`, me ? (k === 'space' ? 'bad' : 'gold') : p.foe === C.player ? (k === 'space' ? 'bad' : '') : '', null);
+  const what = { press: p.n ? `pressed into service aboard the prizes` : `pressed into service, and wait for a hull of ours`, exchange: `exchanged: +${v.man.toLocaleString()} manpower comes home`, ransom: `ransomed to their Houses: +${v.inf} influence`, space: `spaced, in sight of their fleet. ${BLOC_NAME[p.foe]}'s crews will remember it` }[k];
+  note(`${p.n ? `The crews of ${p.n} struck ship${p.n > 1 ? 's' : ''}${vets.length ? ' and the veterans taken from the pods' : ''}` : 'The veterans taken from the pods'} are ${what}.`, me ? (k === 'space' ? 'bad' : 'gold') : p.foe === C.player ? (k === 'space' ? 'bad' : '') : '', null);
 }
 // a side's crews are afraid of a foe who spaces prisoners: their loyalty in battle is shaken
 export const fears = (o, of) => !!(C.fear && C.fear[o + '>' + of] > C.turn);

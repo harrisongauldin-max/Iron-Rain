@@ -1,5 +1,6 @@
 import { S } from './state.js';
 import { PI, rand, hyp, clamp } from './util.js';
+import * as RS from './rescue.js';
 import { nearestNode, nukesOf, disabled, launchNuke, launchShells, launchPods, recallFighters, launchFighters, isCapital, marker, assignCommander, recallCommander, groupOrder, formationSlots, makeGroup, disbandGroup, FORMATIONS, STANCES, HELMS, hulkAt, brace, threatSide } from './sim.js';
 import { FACTIONS } from './data.js';
 import { toast } from './ui.js';
@@ -50,8 +51,10 @@ function commandNow(wx, wy, amove, opt) {
   const whole = g && g.members.every(m => m.dead || sel.includes(m));
   // groups selected whole alongside other ships keep their formation; only partial groups detach
   const wholeGroups = [...gs].filter(G => G && G.flag && !G.flag.dead && G.members.every(m => m.dead || sel.includes(m)));
+  const enemy = pickAt(wx, wy, 'hostile'), pod = S.pods && !enemy && !amove ? RS.podAt(wx, wy) : null;
+  if (pod) { if (RS.send(pod, sel)) marker(pod.x, pod.y, 0x9be8a8); return; } // one of them goes to pick it up; the rest carry on
   for (const s of sel) s.detached = !!s.group && !wholeGroups.includes(s.group);
-  const enemy = pickAt(wx, wy, 'hostile'), friend = pickAt(wx, wy, 0), node = nodeAt(wx, wy);
+  const friend = pickAt(wx, wy, 0), node = nodeAt(wx, wy);
   const depot = friend && friend.def.depot ? friend : null;
   const hk = !enemy && sel.some(s => s.type === 'hauler') ? hulkAt(wx, wy) : null;
   if (hk) { for (const s of sel) if (s.type === 'hauler') s.order = { type: 'salvage', t: hk, phase: 'go' }; marker(hk.x, hk.y, 0x7ff3ff); toast('Haulers moving to strip the wreck of the ' + (hk.title || hk.def.name), ''); sfx('ack'); return; }
