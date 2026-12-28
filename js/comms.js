@@ -78,6 +78,10 @@ const L = {
   ambush: { '*': ['Fire from the dark! Where did they come from?', 'Ambush! They were lying quiet in the rocks!'] },
   duel: { '*': ['{T} has met their champion on the decks. Gods help them.'] },
   flagLost: { '*': ['The flagship... the flagship is gone.', 'We have lost the flag. Hold. HOLD.'] },
+  bondHelp: { '*': ['{T} is in trouble. Everything to the engines, we are going to them.', 'Hold on, {T}. We are coming.'],
+    Gold: ['Not {T}. Not today. All ships, on me.'], Red: ['They are killing {T} out there! Move, move!'], Blue: ['{T} is taking heavy fire. Burning to their position.'] },
+  bondGrief: { '*': ['That was {T}. Make them pay for it.', '{T}... Every gun. Every gun we have.'],
+    Gold: ['They have killed {T}’s ship. No quarter asked. None given.'], Red: ['{T}! You bastards. You bloodydamn bastards!'], Obsidian: ['{T} is gone. Now we send them company.'] },
   corridor: { '*': ['The corridor is open. Hold it for the Rain.', 'Drop corridor clear. Keep the guns off it.'] },
   picket: { '*': ['Picket reporting: {N} contacts on the far side of the world.', 'Picket here. I have them on passive. {N} hulls.'] },
   decoy: { '*': ['That contact was a drone. A decoy. They are elsewhere.', 'Decoy! The capital signature was a drone.'] },
@@ -97,8 +101,8 @@ const FAC_SIG = { rising: 'Hail Reaper!', core: 'For the Society!', rim: 'For th
 
 const last = { all: -1e9, kind: {}, ship: {} };
 export function reset() { USED.clear(); for (const s of S.ships || []) s._capt = null; last.all = -1e9; last.kind = {}; last.ship = {}; }
-const GAP = { nuke: 6, nukeHit: 6, contact: 999, shDown: 14, hull: 20, kill: 7, lost: 6, lance: 9, boardUs: 12, boardThem: 12, capture: 3, rout: 30, waver: 20, rain: 5, reinf: 5, ambush: 12, duel: 8, flagLost: 4, corridor: 30, picket: 40, decoy: 10, glare: 60, bomb: 10, wrecked: 6 };
-const URGENT = new Set(['nuke', 'nukeHit', 'lost', 'lance', 'boardUs', 'capture', 'rout', 'rain', 'reinf', 'flagLost', 'duel', 'wrecked', 'bomb']);
+const GAP = { nuke: 6, nukeHit: 6, contact: 999, shDown: 14, hull: 20, kill: 7, lost: 6, lance: 9, boardUs: 12, boardThem: 12, capture: 3, rout: 30, waver: 20, rain: 5, reinf: 5, ambush: 12, duel: 8, flagLost: 4, corridor: 30, picket: 40, decoy: 10, glare: 60, bomb: 10, wrecked: 6, bondHelp: 5, bondGrief: 5 };
+const URGENT = new Set(['nuke', 'nukeHit', 'lost', 'lance', 'boardUs', 'capture', 'rout', 'rain', 'reinf', 'flagLost', 'duel', 'wrecked', 'bomb', 'bondHelp', 'bondGrief']);
 const fill = (t, o) => t.replace(/\{T\}/g, o.T || 'her').replace(/\{N\}/g, o.N ?? 'several').replace(/\{W\}/g, o.W || 'the world');
 // one voiced line. s: the ship that speaks (or {name, caste, ship, team} for someone not on a hull). Returns true if heard
 export function say(kind, s, o = {}) {

@@ -24,6 +24,7 @@ import { HELMS } from './sim.js';
 import * as AG from './agents.js';
 import * as EC from './economy.js';
 import * as MO from './morale.js';
+import * as BD from './bonds.js';
 import * as EA from './enemyai.js';
 import * as TRN from './terrain.js';
 import * as OPS from './ops.js';
@@ -84,7 +85,7 @@ export function fightBattle(cf) {
     if (B.base0) for (const c of OPS.OP.convoy) if (OPS.OP.kind === 'relief') B.base0.push([c, c.x, c.y, c.a]);
     // the battle opens paused, so the player can read the field and give orders before the first shot
     // an AI fleet that was intercepted makes for the far side of the line; an AI interceptor goes for it
-    TC.setup(); MO.setup(bw, B.attTeam); if (cf.parley) { const pi = cf.att === me ? 0 : 1, P = cf.parley, L = P.why || [null, null]; MO.parley([P.mor[pi], P.mor[1 - pi]], [L[pi], L[1 - pi]]); } /* what the parley left each side */ if (!space && defTeam === 1 && (MO.M.doc === 'patient' || MO.M.doc === 'cunning')) placePickets(mobile(1), 1); /* a careful commander throws out pickets */ EA.reset({ world: space && defTeam === 1 ? '@exit' : bw, defending: !space && defTeam === 1, allyAtt: defTeam === 1, diff: C.difficulty ?? 1 }); keysOnce();
+    TC.setup(); MO.setup(bw, B.attTeam); if (cf.parley) { const pi = cf.att === me ? 0 : 1, P = cf.parley, L = P.why || [null, null]; MO.parley([P.mor[pi], P.mor[1 - pi]], [L[pi], L[1 - pi]]); } /* what the parley left each side */ BD.toField(MO.M, [{ fls: fleetsOf(0), foes: foeSide }, { fls: fleetsOf(1), foes: mySide }]); BD.fieldStart(out.tac || []); /* friends and rivals in command */ if (!space && defTeam === 1 && (MO.M.doc === 'patient' || MO.M.doc === 'cunning')) placePickets(mobile(1), 1); /* a careful commander throws out pickets */ EA.reset({ world: space && defTeam === 1 ? '@exit' : bw, defending: !space && defTeam === 1, allyAtt: defTeam === 1, diff: C.difficulty ?? 1 }); keysOnce();
     S.fireLong = [true, null]; /* U8: our guns open at their full reach, as the enemy's do unless its doctrine is patient or dark (holding to effective range while the enemy fired long lost the even fight: tests/mirror.py); O holds them; the enemy's doctrine decides for it */
     S.stepCap = 16; S.mode = 'battle'; S.aiHook = battleAI; S.gameState = 'play'; S.paused = true; S.speed = 1; S.aiNukeT = 30; B.deploy = true;
     document.body.classList.add('battle', 'paused');
@@ -93,7 +94,7 @@ export function fightBattle(cf) {
 }
 
 // the enemy's plan lives in enemyai.js; how crews hold or break, in morale.js
-const battleAI = () => { if (B) { EA.tick(); EA.allyTick(); EA.captains(); AB.discretion(ownCall); } }; // U8: our captains pick their targets as the enemy's do; U9: our commanders use their abilities
+const battleAI = () => { if (B) { EA.tick(); EA.allyTick(); EA.captains(); AB.discretion(ownCall); BD.fieldTick(); } }; // U8: our captains pick their targets as the enemy's do; U9: our commanders use their abilities
 // U9: an ability one of our commanders used on his own: comms says so, and the result screen counts it among the orders
 function ownCall(c, k, A, G) { logOrder(`${A.name} (${c.name.split(' ')[0]}'s own call)`, G.name); if (S.hooks && S.hooks.note) S.hooks.note(`${c.name} · ${A.name}`, 0xe8c87e); B.abSig = null; }
 
@@ -248,7 +249,7 @@ function finish(r) {
   if (cf.assault && !r.taken) { const left = OPS.garrisonLeft(); K.assaultFailed(w, left != null ? left : w.garrison, B.me); }
   if (!cf.quest && !cf.assault) K.afterBattle(res);
   else { CM.battleFate(Object.assign({}, res, { wins: res.attWin ? cf.atts : cf.defs, loses: res.attWin ? cf.defs : cf.atts })); if (cf.assault && !r.taken && !w.siege && K.hostile(B.me, w.owner) && K.cfOwn(cf, B.me).some(f => f.ships.length)) K.newSiege(w, B.me); }
-  const done = B.resolve; B = null; HM.give(null); TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
+  const done = B.resolve; B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
   S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
   enterStrat(); done(res);
 }
@@ -256,7 +257,7 @@ function finish(r) {
 function finishCustom(r) {
   const { out, attTeam, resolve, cf } = B, ships = t => out.ships.filter(s => B.teamOf(B.fleetOf.get(s.campRef).owner) === t && !s.def.fighter && !s.def.shell), L = [ships(0), ships(1)];
   const res = { custom: true, world: cf.world, again: !!B.again, left: !!r.left, won: r.attWin === (attTeam === 0) && !r.withdrew && !r.left, lost: L.map((A, t) => A.filter(s => s.dead || s.surrendered || s.derelict || s.team !== t).length), of: L.map(A => A.length), t: Math.round(S.time) };
-  B = null; HM.give(null); TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
+  B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); music(0); { const el = $('baar'); if (el) el.classList.add('hide'); } S.follow = null; if (S.camReset) S.camReset();
   S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep'); resolve(res);
 }
 // the after-action report: who did the killing, who was lost, what became of the commanders
@@ -346,7 +347,7 @@ export function autoRest() {
   if (B.cf.custom) { finishCustom({ attWin: false, left: true }); return; } // no war to settle: the button leaves the battle
   // hand the rest of the fight to the dice: what has happened so far stands
   const { cf } = B; writeBack();
-  opsPay(null); music(0); S.follow = null; if (S.camReset) S.camReset(); const done = B.resolve; B = null; HM.give(null); TC.teardown(); TRN.teardown(); OPS.teardown(); S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
+  opsPay(null); music(0); S.follow = null; if (S.camReset) S.camReset(); const done = B.resolve; B = null; HM.give(null); BD.fieldEnd(); TC.teardown(); TRN.teardown(); OPS.teardown(); S.aiHook = null; S.fireLong = null; S.mode = null; S.selection = []; S.paused = false; document.body.classList.remove('battle', 'paused', 'bcalm', 'bdep');
   let res;
   if (!K.cfFleets(cf, cf.att).length) { res = { attWin: false, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, space: cf.space }; K.afterBattle(res); }
   else if (!K.cfFleets(cf, cf.def).length && !cf.withWorld) { res = { attWin: true, world: cf.world, att: cf.att, def: cf.def, atts: cf.atts, defs: cf.defs, space: cf.space }; K.afterBattle(res); }

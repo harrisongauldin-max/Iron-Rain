@@ -11,6 +11,7 @@ import * as P from './politics.js';
 import * as RU from './rulers.js';
 import * as ST from './story.js';
 import * as RV from './rivals.js';
+import * as BD from './bonds.js';
 
 const rnd = Math.random, clamp = (v, a, b) => v < a ? a : v > b ? b : v, pickOne = a => a[Math.floor(rnd() * a.length)];
 export const RANK = ['Legate', 'Praetor', 'Imperator', 'ArchImperator'];
@@ -144,7 +145,9 @@ export function assign(c, fl) {
   const fresh = c.state !== 'fleet';
   c.fleet = fl.id; c.state = 'fleet'; fl.cmdr = c.id;
   // a posting pleases the officer and their House; a senior officer left ashore while a junior gets the fleet does not forget
-  if (C.turn > 1 && fresh) { grieve(c, 'Given a command', 6); houseNudge(c, 1); for (const o of C.cmdrs) if (o.owner === c.owner && o !== c && o.state === 'pool' && !o.wounded && o.rank > c.rank && !RU.isRoyal(o)) grieve(o, 'Passed over for command', -6); }
+  const over = C.turn > 1 && fresh ? C.cmdrs.filter(o => o.owner === c.owner && o !== c && o !== old && o.state === 'pool' && !o.wounded && o.rank > c.rank && !RU.isRoyal(o)) : [];
+  if (C.turn > 1 && fresh) { grieve(c, 'Given a command', 6); houseNudge(c, 1); if (old && old !== c && old.rank > c.rank && !RU.isRoyal(old)) grieve(old, 'Passed over for command', -6); for (const o of over) grieve(o, 'Passed over for command', -6); }
+  if (C.turn > 1) BD.onAssign(c, old && old !== c ? old : null, over); /* and they remember who has it (bonds.js) */
   return null;
 }
 export function relieve(fl, quiet) { const c = cmdrOf(fl); if (!c) return; c.fleet = null; c.state = 'pool'; fl.cmdr = null; if (!quiet && C.turn > 1) { grieve(c, 'Relieved of command', -12); houseNudge(c, -2); } }
@@ -164,6 +167,7 @@ export function loyParts(c) {
   if (c.wins) out.push(['Victories won', Math.min(8, c.wins)]); if (c.battles - c.wins > 0) out.push(['Battles lost', -Math.min(12, 1.5 * (c.battles - c.wins))]);
   if ((C.weary[f] || 0) > 40) out.push(['A war-weary realm', -((C.weary[f] || 0) - 40) / 3]);
   for (const x of c.griev || []) out.push([x[0], x[1]]);
+  for (const x of BD.loyParts(c)) out.push(x); /* friends and rivals around them */
   if (c.state === 'captured') out.push(['Left in chains', -Math.min(20, (c.chainW || 0) * .8)]);
   if (c.turnTo) out.push([`Blackmailed by ${BLOC_NAME[c.turnTo]}`, -25]);
   return out.map(([a, b]) => [a, Math.round(b)]);
@@ -175,7 +179,7 @@ export const refusesBurn = fl => { const c = cmdrOf(fl); const no = c && !RU.isR
 export function defect(c, fl) {
   const f = c.owner, foes = ['rep', 'soc', 'rim'].filter(o => o !== f && C.fac[o].alive && hostile(f, o)).sort((a, b) => C.fleets.filter(x => x.owner === b).reduce((s, x) => s + x.ships.length, 0) - C.fleets.filter(x => x.owner === a).reduce((s, x) => s + x.ships.length, 0));
   const to = c.turnTo && C.fac[c.turnTo] && C.fac[c.turnTo].alive && c.turnTo !== f ? c.turnTo : foes[0] || 'neu';
-  houseNudge(c, -6);
+  houseNudge(c, -6); BD.onDefect(c);
   if (fl) { for (const a of C.agents || []) if (a.fleet === fl.id) { a.state = 'idle'; a.fleet = null; } fl.owner = to; fl.garrison = false; fl.stance = null; fl.orders = null; fl.name = to === 'neu' ? `Renegades of ${c.name.split(' ')[0]}` : `${c.name.split(' ')[0]}’s Fleet`; }
   const was = BLOC_NAME[f]; c.owner = to; c.griev = []; c.loyalty = 70; c.turnTo = null; c.house = to === 'neu' ? null : c.house && P.defOf(to, c.house) ? c.house : null;
   if (!fl) { c.state = to === 'neu' ? 'dead' : 'pool'; c.fleet = null; }
@@ -291,6 +295,7 @@ export function beltRaids(fl) {
 }
 // ---------------------------------------------------------------- the commanders' week
 export function cmdrTick() {
+  BD.tick();
   for (const c of C.cmdrs) {
     if (c.wounded > 0 && c.woundT !== C.turn && --c.wounded === 0 && c.owner === C.player) note(`${c.name} has recovered and is fit for command.`, 'good');
     if (C.turn % 52 === 0 && c.state !== 'dead') { c.age++; if (c.age > 62 && rnd() < (c.age - 60) * .04) { kill(c, null, `${c.name} has died, aged ${c.age}.`); } }
@@ -309,8 +314,9 @@ export function cmdrTick() {
   // the AI gives its commanders to its largest fleets
   for (const f of ['rep', 'soc', 'rim']) if (C.fac[f].ai) {
     const fl = C.fleets.filter(x => x.owner === f && !x.cmdr && !x.transit && x.ships.length > 3).sort((a, b) => b.ships.length - a.ships.length);
+    // and an officer who gets on with whoever is already there is preferred (bonds.js)
     // a rival of the player's comes back first, to the biggest fleet: the AI wants that rematch (AI chat)
-    for (const x of fl) { const c = pool(f).sort((a, b) => (b.rank + (RV.isRival(b) ? 1.5 : 0)) - (a.rank + (RV.isRival(a) ? 1.5 : 0)))[0]; if (!c) break; assign(c, x); RV.onAssigned(c, x); }
+    for (const x of fl) { const c = pool(f).sort((a, b) => (b.rank + (RV.isRival(b) ? 1.5 : 0) + BD.fit(b, x)) - (a.rank + (RV.isRival(a) ? 1.5 : 0) + BD.fit(a, x)))[0]; if (!c) break; assign(c, x); RV.onAssigned(c, x); }
   }
   tidy();
 }

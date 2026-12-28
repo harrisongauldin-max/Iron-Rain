@@ -16,6 +16,7 @@ import * as SR from './starts.js';
 import * as QS from './quests.js';
 import * as TRN from './terrain.js';
 import * as RV from './rivals.js';
+import * as BD from './bonds.js';
 import * as PW from './planetwar.js';
 export const onCapture = (w, by, base) => EC.onCapture(w, by, base);
 // a world has changed hands by force: its conqueror decides what to do with it (conquest.js)
@@ -88,7 +89,7 @@ export function newCampaign(player, difficulty = 1, start = null, opts = {}) {
   C.senateHold = { world: 'mercury' }; // Iron Gold: two days before the Rain, the Senate voted to hold the siege and not spend the legions
   EC.setupEconomy(); TE.setupTech(); P.setupPolitics(); AG.setupAgents(); ST.setupStory();
   C.fac.soc.res.he += 1600; // the Imperial reserve on Venus
-  CM.setupCommanders(); CM.setupHeir(); RU.setupRulers(); C.engage = []; C.intel = {}; C.classes = {}; for (const f of ['rep', 'soc', 'rim']) TE.classesOf(f); SR.apply(player, start, opts || {}); TE.tasteInit(player); /* G15 */ IN.scanAll();
+  CM.setupCommanders(); CM.setupHeir(); RU.setupRulers(); BD.setup(); C.engage = []; C.intel = {}; C.classes = {}; for (const f of ['rep', 'soc', 'rim']) TE.classesOf(f); SR.apply(player, start, opts || {}); TE.tasteInit(player); /* G15 */ IN.scanAll();
   snapshot(); C._own = Object.fromEntries(Object.values(C.worlds).map(w => [w.id, w.owner]));
   chron('start', 'Week 1, 753 PCE. The Republic besieges Mercury; the Ash Lord lies dying on Venus; the Rim keeps the peace of Ilium.', 'mercury', 'rep');
   note(SR.opening() || 'Week 1, 753 PCE, the tenth year of the war. The Republic’s legions fight for Mercury. On Venus the Ash Lord lies ailing, and Atalantia commands in his name. The Rim keeps its peace with the Republic, and watches from Io.', 'gold');
@@ -752,7 +753,7 @@ const sidesOf = (cf, clone) => { const w = C.worlds[cf.world], amb = cf.space &&
   return [cf.att, cf.def].map((o, i) => { const fls = cfFleets(cf, o), side = sideOf(cf, o) || [o], tot = fls.reduce((a, f) => a + fleetStr(f), 0) || 1, own = new Map(), ships = [];
     for (const f of fls) for (const s0 of f.ships) { const s = clone ? Object.assign({}, s0) : s0; own.set(s, f.owner); ships.push(s); }
     const inc = cf.space ? [] : C.fleets.filter(f => side.includes(f.owner) && f.transit && !f.transit.retreat && f.transit.to === cf.world && f.transit.left === 1 && !f.engage); /* a week out: they arrive while the battle is joined */
-    return { o, os: side, own, ships, extra: (i === 1 && cf.withWorld ? defStr(w) : 0) + inc.reduce((a, f) => a + fleetStr(f) * .7, 0), reinf: inc.length, mul: fls.reduce((a, f) => a + fleetStr(f) * CM.arMul(f) * TE.arMul(f.owner), 0) / tot * (amb && i === 0 ? 1.25 : 1) * (CQ.fears(o, i === 0 ? cf.def : cf.att) ? .93 : 1) * ((cf.parley && cf.parley.mul[i]) || 1) /* what the parley left: a champion's win, a refused challenge */ * (C.mobil && side.some(x => C.mobil[x] > C.turn) ? 1.1 : 1) /* G5: mobilised for the last war */, shield: i === 1 && fls.some(f => CM.has(f, 'shield')) }; }); };
+    return { o, os: side, own, ships, extra: (i === 1 && cf.withWorld ? defStr(w) : 0) + inc.reduce((a, f) => a + fleetStr(f) * .7, 0), reinf: inc.length, mul: fls.reduce((a, f) => a + fleetStr(f) * CM.arMul(f) * TE.arMul(f.owner), 0) / tot * (amb && i === 0 ? 1.25 : 1) * (CQ.fears(o, i === 0 ? cf.def : cf.att) ? .93 : 1) * BD.sideMul(fls, sideOf(cf, i === 0 ? cf.def : cf.att) || [i === 0 ? cf.def : cf.att]) /* friends side by side, rivals, and the dead to avenge */ * ((cf.parley && cf.parley.mul[i]) || 1) /* what the parley left: a champion's win, a refused challenge */ * (C.mobil && side.some(x => C.mobil[x] > C.turn) ? 1.1 : 1) /* G5: mobilised for the last war */, shield: i === 1 && fls.some(f => CM.has(f, 'shield')) }; }); };
 // the forecast the pre-battle screen shows: a few hundred dry runs of the same battle
 export const canWithdraw = (world, o) => !(C.withdrawn && C.withdrawn[world + '|' + o] === C.turn - 1);
 export function forecastBattle(cf, n = 300) {
@@ -830,7 +831,7 @@ export function afterBattle(res) {
   else if (wins.includes(me)) note(`Victory at ${nm}: our ships fight beside ${BLOC_NAME[winner]}, and ${BLOC_NAME[loser]} falls back.`, 'good', res.world);
   else if (loses.includes(me)) note(`Defeat at ${nm}: ${BLOC_NAME[loser]} is beaten, and our ships fall back with it.`, 'bad', res.world);
   else if (winner !== 'neu' && loser !== 'neu') note(`${BLOC_NAME[winner]} defeats ${BLOC_NAME[loser]} at ${nm}.`, '', res.world);
-  CM.battleFate(Object.assign({}, res, { margin: res.margin })); RV.afterBattle(res); if (!res.withdrew) { for (const o of wins) P.react(o, 'victory', (o === winner ? 1 : .5) * GR.react); for (const o of loses) P.react(o, 'defeat', (o === loser ? 1 : .5) * GR.defeat); for (const f of C.fleets) if (loses.includes(f.owner) && f.transit && f.transit.bat === res.world + '|' + C.turn) AG.battleLost(f); gradeSpoils(res, GR, winner, loser, here(winner)); }
+  CM.battleFate(Object.assign({}, res, { margin: res.margin })); RV.afterBattle(res); BD.afterBattle(res); if (!res.withdrew) { for (const o of wins) P.react(o, 'victory', (o === winner ? 1 : .5) * GR.react); for (const o of loses) P.react(o, 'defeat', (o === loser ? 1 : .5) * GR.defeat); for (const f of C.fleets) if (loses.includes(f.owner) && f.transit && f.transit.bat === res.world + '|' + C.turn) AG.battleLost(f); gradeSpoils(res, GR, winner, loser, here(winner)); }
   chronBattle(res, winner, loser, leads); aiTally(res, w);
   // the winner lays siege; a siege left by a power whose ships are no longer here passes to the winner
   if (hostile(winner, w.owner) && (!w.siege || (w.siege.by !== winner && !fleetsAt(res.world, w.siege.by).length))) { newSiege(w, winner); if (w.owner === me) note(`${nm} is under siege!`, 'bad', res.world); else if (winner === me) note(`${nm} is under siege. Bring troops for an Iron Rain.`, 'gold', res.world); }
@@ -851,7 +852,7 @@ function afterSpace(res, winner, loser) {
   if (res.through || res.timeout) { if (loser === me) note(res.through ? `The enemy breaks through our line ${nmS} and holds its course.` : `We lose them in the dark ${nmS}: the enemy slips away.`, 'bad', e.near); }
   else if (winner === me) note(`Victory ${nmS}: ${BLOC_NAME[loser]} ${res.withdrew ? 'breaks off' : 'is beaten'}.`, 'good', e.near);
   else if (loser === me) note(`Defeat ${nmS}.`, 'bad', e.near);
-  CM.battleFate(Object.assign({}, res, { margin: res.margin })); RV.afterBattle(res); if (!res.withdrew) { const GR = GRADES[res.grade] || GRADES.victory; for (const o of res.wins || [winner]) P.react(o, 'victory', (o === winner ? 1 : .5) * GR.react); for (const o of res.loses || [loser]) P.react(o, 'defeat', (o === loser ? 1 : .5) * GR.defeat); gradeSpoils(res, GR, winner, loser, C.fleets.filter(f => f.batE === e.id && (res.wins || [winner]).includes(f.owner))); }
+  CM.battleFate(Object.assign({}, res, { margin: res.margin })); RV.afterBattle(res); BD.afterBattle(res); if (!res.withdrew) { const GR = GRADES[res.grade] || GRADES.victory; for (const o of res.wins || [winner]) P.react(o, 'victory', (o === winner ? 1 : .5) * GR.react); for (const o of res.loses || [loser]) P.react(o, 'defeat', (o === loser ? 1 : .5) * GR.defeat); gradeSpoils(res, GR, winner, loser, C.fleets.filter(f => f.batE === e.id && (res.wins || [winner]).includes(f.owner))); }
 }
 // what the grade of a victory is worth beyond the court's mood: the loser's war-weariness, the winner's influence,
 // and the winning commanders' standing

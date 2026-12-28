@@ -35,6 +35,7 @@ import { DEFS } from './data.js';
 import * as SV from './save.js';
 import * as PA from './parley.js';
 import * as RV from './rivals.js';
+import * as BD from './bonds.js';
 import { faceSVG } from './faces.js';
 
 const $ = id => document.getElementById(id);
@@ -586,13 +587,27 @@ function shipCard(s, owner, opts = {}) {
   return `<div class="ucard${cls}" ${opts.click ? `data-card="${s.id}"` : ''} data-tip="${tipA(tip)}"><div class="uimg"><img src="${icon(s.t, owner)}"></div>${s.rank ? `<div class="urank">${'▲'.repeat(s.rank)}</div>` : ''}${s.honours ? `<div class="uhon" title="Ship of the battle ×${s.honours}">★${s.honours > 1 ? s.honours : ''}</div>` : ''}${s.fit ? `<div class="ufit" title="${TE.FITS[s.fit].name}">${{ gunline: 'G', armoured: 'A', assault: 'B', interceptor: 'I', carrier: 'C' }[s.fit]}</div>` : ''}<div class="uname">${esc(s.name || (d.name || s.t))}</div><div class="ubars"><i style="width:${Math.round(s.hp * 100)}%" class="${s.hp < .35 ? 'low' : ''}"></i></div><div class="ubars thin"><i class="cr" style="width:${Math.round(s.crew * 100)}%"></i><i class="am" style="width:${Math.round(s.ammo * 100)}%"></i></div>${opts.dead ? '<div class="ux">✕</div>' : ''}${opts.prize ? '<div class="uprize">Prize</div>' : ''}${opts.risk != null && opts.risk >= .05 ? `<div class="urisk" style="opacity:${Math.min(1, .35 + opts.risk)}">${Math.round(opts.risk * 100)}%</div>` : ''}</div>`;
 }
 const initials = n => n.split(' ').filter(w => w.length > 2 && w[0] === w[0].toUpperCase()).slice(0, 2).map(w => w[0]).join('');
+// who an officer gets on with, and who not: the three strongest bonds, with the reasons on hover
+const bondTip = (x, y, v, l, r) => `<div class='th'>${esc(x.name)} and ${esc(y.name)}</div><div class='trow'><span>${BD.LEVEL[l].name}</span><b class='${v > 0 ? 'tgood' : 'tbad'}'>${sgn(Math.round(v))}</b></div>${r.log.map(e => `<div class='tdim'>${esc(e.w)}</div>`).join('')}<div class='tgold'>${v > 0 ? 'Fleets of theirs in the same battle fight' : 'In the same battle their fleets fight'} ${Math.abs(BD.LEVEL[l].mul * 100)}% ${v > 0 ? 'harder' : 'worse'}; serving in the same orbit, loyalty ${sgn(BD.LEVEL[l].loy)}</div>`;
+function bondChips(c) {
+  const L = BD.bondsOf(c).slice(0, 3); if (!L.length) return '';
+  return `<div class="cbonds">${L.map(x => `<span class="bd ${x.l}" data-tip="${tipA(bondTip(c, x.c, x.v, x.l, x.r))}">${x.v > 0 ? '♥' : '✕'} ${esc(x.c.name.split(' ')[0])}</span>`).join('')}</div>`;
+}
+// every friendship and feud in our officer corps
+function bondsUI() {
+  const L = BD.pairsOf(C.player), row = p => { const e = p.r.log[0];
+    return `<div class="bdrow ${p.l}" data-tip="${tipA(bondTip(p.a, p.b, p.v, p.l, p.r))}">${faceSVG(p.a, { size: 34 })}<div><b>${esc(p.a.name)}</b><i>${p.v > 0 ? '♥' : '✕'} ${BD.LEVEL[p.l].name} · ${sgn(Math.round(p.v))}</i><b>${esc(p.b.name)}</b><span>${e ? esc(e.w) : ''}</span></div>${faceSVG(p.b, { size: 34 })}</div>`; };
+  const up = L.filter(p => p.v > 0), dn = L.filter(p => p.v < 0).reverse();
+  modal(`<div class="kicker">${date(C.turn)}</div><h2>Loyalties and feuds</h2><p class="dim">Officers who win together grow close. One who is replaced, passed over or blamed remembers it. Send friends into battle side by side, and keep rivals in different orbits.</p>
+    <div class="bdcols"><div><div class="kicker">Friends</div>${up.map(row).join('') || '<div class="ihint">None yet.</div>'}</div><div><div class="kicker">Rivals</div>${dn.map(row).join('') || '<div class="ihint">No quarrels. It will not last.</div>'}</div></div>`, [['ok', 'Close', 'go']], { esc: 'ok', enter: 'ok', cls: 'event wide' });
+}
 function cmdrCard(c, f, opts = {}) {
   const tal = c.talents.map(t => `<span class="tal" data-tip="${tipA(`<div class='th'>${CM.TALENT[t].name}</div><div class='tdim'>${CM.TALENT[t].desc}${CM.TALENT[t].tac ? ' · also in real-time battle' : ''}</div>`)}">${CM.TALENT[t].name}</span>`).join('');
   const nx = CM.XP_NEXT[c.rank], xp = nx === Infinity ? 1 : c.xp / nx;
   const hn = CM.houseName(c), loy = Math.round(c.loyalty == null ? 70 : c.loyalty), R0 = C.rulers && C.rulers[c.owner], role = R0 ? (R0.id === c.id ? 'Ruler' : R0.regent === c.id ? 'Regent' : R0.heir === c.id ? 'Heir' : null) : null;
   const lt = partsTip(`Loyalty ${loy}%`, CM.loyParts(c), Math.round(CM.loyTarget(c)) + '%', 'Loyalty moves an eighth of the way toward this each week. Under 30%, a senior officer refuses forced burns; under 25%, a commander may go over to the enemy with the fleet.');
   const hl = c.owner === 'neu' ? '' : `<div class="chouse"><span>${hn ? esc(hn) : 'No great House'}</span><em class="${loy < 30 ? 'bad' : loy < 50 ? 'warn' : 'ok'}" data-tip="${tipA(lt)}">Loyalty ${loy}%</em>${role ? `<i class="croy">${role}</i>` : ''}${c.turnTo && c.turnTo === C.player ? '<i class="croy bm">Ours</i>' : ''}</div>`;
-  return `<div class="ccard ${opts.cls || ''}" ${opts.pick ? `data-pickc="${c.id}"` : ''} style="--fc:${colS(f)}"><div class="cport face">${faceSVG(c, { size: 40, dead: c.state === 'dead' })}<i>${'★'.repeat(c.rank + 1)}</i></div><div class="cbody"><b>${esc(c.name)}</b>${RV.rivalRec(c) ? `<em class="rivtag" data-tip="${tipA(`<div class='th'>A rival</div><div class='tdim'>${esc(RV.rivalRec(c).epithet)}: ${RV.recordLine(RV.rivalRec(c))}.</div>`)}">${esc(RV.rivalRec(c).epithet)}</em>` : ''}<span>${CM.RANK[c.rank]} · ${esc(c.colour)}${c.ageKnown ? ' · age ' + c.age : ''}${c.wounded ? ` · <em class="bad">wounded ${c.wounded} wk</em>` : ''}</span>${hl}<div class="ctal">${tal}</div><div class="cxp" data-tip="${tipA(`${c.xp} experience${nx !== Infinity ? ' · ' + nx + ' for ' + CM.RANK[c.rank + 1] : ''} · ${c.battles} battles, ${c.wins} won`)}"><i style="width:${Math.round(Math.min(1, xp) * 100)}%"></i></div></div></div>`;
+  return `<div class="ccard ${opts.cls || ''}" ${opts.pick ? `data-pickc="${c.id}"` : ''} style="--fc:${colS(f)}"><div class="cport face">${faceSVG(c, { size: 40, dead: c.state === 'dead' })}<i>${'★'.repeat(c.rank + 1)}</i></div><div class="cbody"><b>${esc(c.name)}</b>${RV.rivalRec(c) ? `<em class="rivtag" data-tip="${tipA(`<div class='th'>A rival</div><div class='tdim'>${esc(RV.rivalRec(c).epithet)}: ${RV.recordLine(RV.rivalRec(c))}.</div>`)}">${esc(RV.rivalRec(c).epithet)}</em>` : ''}<span>${CM.RANK[c.rank]} · ${esc(c.colour)}${c.ageKnown ? ' · age ' + c.age : ''}${c.wounded ? ` · <em class="bad">wounded ${c.wounded} wk</em>` : ''}</span>${hl}<div class="ctal">${tal}</div>${bondChips(c)}${opts.extra || ''}<div class="cxp" data-tip="${tipA(`${c.xp} experience${nx !== Infinity ? ' · ' + nx + ' for ' + CM.RANK[c.rank + 1] : ''} · ${c.battles} battles, ${c.wins} won`)}"><i style="width:${Math.round(Math.min(1, xp) * 100)}%"></i></div></div></div>`;
 }
 function fleetPanel(fl) {
   const me = C.player, mine = fl.owner === me, tr = fl.transit;
@@ -849,7 +864,7 @@ function popRecruit(anchor) {
 
 function pickCmdr(fl, anchor) {
   const L = CM.pool(C.player);
-  openPop(`<div class="ph">Appoint a commander to ${esc(fl.name)} <span>${L.length} in the officer corps</span></div><div class="cgrid">${L.map(c => cmdrCard(c, C.player, { pick: true, cls: 'pick' })).join('') || '<div class="ihint">No officers are free. Raise one from the Commanders list (L).</div>'}</div>`, anchor);
+  openPop(`<div class="ph">Appoint a commander to ${esc(fl.name)} <span>${L.length} in the officer corps</span></div><div class="cgrid">${L.map(c => cmdrCard(c, C.player, { pick: true, cls: 'pick', extra: BD.appointLines(c, fl).map(([t, good]) => `<span class="bdwhy ${good ? 'good' : 'bad'}">${esc(t)}</span>`).join('') })).join('') || '<div class="ihint">No officers are free. Raise one from the Commanders list (L).</div>'}</div>`, anchor);
 }
 // ---------------------------------------------------------------- the lists (fleets and worlds)
 function toggleList() { V.list = V.list ? null : 'fleets'; $('slist').classList.toggle('open', !!V.list); refresh(); }
@@ -857,7 +872,7 @@ function drawList() {
   const me = C.player, tab = V.list;
   let h = `<div class="ltabs"><button class="${tab === 'fleets' ? 'on' : ''}" data-tab="fleets">Fleets</button><button class="${tab === 'worlds' ? 'on' : ''}" data-tab="worlds">Worlds</button><button class="${tab === 'cmdrs' ? 'on' : ''}" data-tab="cmdrs">Commanders</button><button class="btn ico x" data-a="list">✕</button></div><div class="lbody">`;
   if (tab === 'fleets') h += C.fleets.filter(f => f.owner === me).map(f => `<div class="lrow2" data-selfl="${f.id}"><b>${esc(f.name)}</b><span>${f.ships.length} ships · ${fmt(K.fleetStr(f))}</span><em>${f.transit ? '→ ' + nm(f.transit.to) + ' · ' + f.transit.left + ' wk' : nm(f.at)}</em></div>`).join('') || '<div class="ihint">No fleets.</div>';
-  else if (tab === 'cmdrs') { const L = C.cmdrs.filter(c => c.owner === me && c.state !== 'dead'); h += `<div class="lraise"><button class="btn sm" data-a="raise" data-tip="${tipA('Raise a new Legate: 600 He-3, 3,000 manpower and 25 influence')}">Raise an officer</button></div>` + L.map(c => { const f = C.fleets.find(x => x.id === c.fleet); return `<div class="lcm" ${f ? `data-selfl="${f.id}"` : ''}>${cmdrCard(c, me)}<em>${c.state === 'captured' ? 'Prisoner of ' + K.BLOC_NAME[c.captor] : f ? 'Commands ' + esc(f.name) : c.state === 'gov' ? 'Governor of ' + c.region : c.wounded ? 'Recovering' : 'In the officer corps'}</em></div>`; }).join(''); }
+  else if (tab === 'cmdrs') { const L = C.cmdrs.filter(c => c.owner === me && c.state !== 'dead'); h += `<div class="lraise"><button class="btn sm" data-a="raise" data-tip="${tipA('Raise a new Legate: 600 He-3, 3,000 manpower and 25 influence')}">Raise an officer</button><button class="btn sm" data-a="bonds" data-tip="${tipA('Who in the officer corps are friends, and who cannot stand each other')}">Loyalties and feuds</button></div>` + L.map(c => { const f = C.fleets.find(x => x.id === c.fleet); return `<div class="lcm" ${f ? `data-selfl="${f.id}"` : ''}>${cmdrCard(c, me)}<em>${c.state === 'captured' ? 'Prisoner of ' + K.BLOC_NAME[c.captor] : f ? 'Commands ' + esc(f.name) : c.state === 'gov' ? 'Governor of ' + c.region : c.wounded ? 'Recovering' : 'In the officer corps'}</em></div>`; }).join(''); }
   else h += Object.values(C.worlds).filter(w => w.owner === me).map(w => { const y = K.yieldOf(w);
     return `<div class="lrow2" data-selw="${w.id}"><b>${nm(w.id)}${w.id === K.CAPITAL[me] ? ' ★' : ''}${w.siege ? ' <i class=bad>⚔</i>' : ''}</b><span>Loyalty ${Math.round(w.loyalty)}% · ${fmt(w.garrison)} troops</span><em>He ${sgn(y.he)} · Ore ${sgn(y.ore)}${w.bq.length ? ' · ⌂ ' + w.bq[0].left + 'wk' : ''}${w.sq.length ? ' · ⚒ ' + w.sq.length : ''}</em></div>`; }).join('');
   $('slist').innerHTML = h + `</div>`;
@@ -879,6 +894,7 @@ function onClick(e) {
   if (d.a === 'legend') return mapKey(b);
   if (d.a === 'objmin') { V.objMin = !V.objMin; return refresh(); }
   if (d.a === 'list') return toggleList();
+  if (d.a === 'bonds') return bondsUI();
   if (d.a === 'raise') { const r = CM.raiseOfficer(me); if (typeof r === 'string') toastS(r, 'bad'); return refresh(); }
   if (d.promo) { const [cid, t] = d.promo.split(':'), c = C.cmdrs.find(x => x.id === +cid); if (c && !c.talents.includes(t)) c.talents.push(t); return closeModal('ok'); }
   if (d.a === 'menu') return menuUI();
@@ -1487,8 +1503,8 @@ async function endTurnUI() {
     if (!C.over) await planetBattlesUI();
     if (!C.over) K.finishTurn();
     if (C.moving) { LAY = layout(); S.orrery = LAY; }
-    while (C.pendingEvents && C.pendingEvents.length && !C.over) { const ev = C.pendingEvents.shift(), E = ST.EVENTS[ev.k]; const tg = typeof ev.t === 'string' && C.worlds[ev.t] ? ev.t : null;
-      const v = await modal(`<div class="evart ${E.kind || ''}"></div><div class="kicker">${date(C.turn - 1)}${tg ? ' · ' + nm(tg) : ''}</div><h2>${esc(E.title)}</h2><p>${esc(E.text(ev.f, ev.t))}</p><div class="echoices">${E.choices.map((c, i) => `<button class="btn ${i === 0 && ST.affordable(ev.f, c) ? 'go' : ''}" data-m="c${i}" ${ST.affordable(ev.f, c) ? '' : 'disabled'}><b>${esc(c.label)}</b><span>${esc(c.tip)}</span></button>`).join('')}</div>`, [], { cls: 'event' });
+    while (C.pendingEvents && C.pendingEvents.length && !C.over) { const ev = C.pendingEvents.shift(), E = ST.EVENTS[ev.k]; if (BD.stale(ev)) continue; const tg = typeof ev.t === 'string' && C.worlds[ev.t] ? ev.t : null;
+      const v = await modal(`<div class="evart ${E.kind || ''}"></div><div class="kicker">${date(C.turn - 1)}${tg ? ' · ' + nm(tg) : ''}</div><h2>${esc(E.title)}</h2><p>${esc(E.text(ev.f, ev.t))}</p><div class="echoices">${BD.facesOf(ev).length ? `<div class="bdfaces">${BD.facesOf(ev).map(c => `<div>${faceSVG(c, { size: 64 })}<b>${esc(c.name)}</b><span>${CM.RANK[c.rank]}</span></div>`).join('')}</div>` : ''}${E.choices.map((c, i) => BD.label(ev, i, c)).map((c, i) => `<button class="btn ${i === 0 && ST.affordable(ev.f, c) ? 'go' : ''}" data-m="c${i}" ${ST.affordable(ev.f, c) ? '' : 'disabled'}><b>${esc(c.label)}</b><span>${esc(c.tip)}</span></button>`).join('')}</div>`, [], { cls: 'event' });
       ST.choose(ev, +String(v).slice(1) || 0); refresh(); }
     if (C.questPend && !C.over) { const q = C.questPend; C.questPend = null; await questUI(q); }
     if (C.pendingOffer && !C.over) { const o = C.pendingOffer; C.pendingOffer = null; await offerUI(o); }
@@ -1634,6 +1650,12 @@ function fightWins(cf, fc, att, myLost) {
   const risk = `<span class="bwrisk" data-tip="${tipA(`Auto-resolve spreads losses thin: it leaves capital ships crippled rather than lost unless the enemy is strong, and keeps a big winner's losses small. A battle you fight has no such cushion: what happens on the map is what you keep.`)}"><b>The risk</b> no auto-resolve cushion${caps ? ': capital ships can be lost outright' : ''} (auto-resolve expects ${myLost < .5 ? 'no losses' : '~' + Math.max(1, Math.round(myLost)) + ' lost'})</span>`;
   return `<div class="bwins"><div class="kicker">Take command to win</div><div class="bwl">${it}</div>${risk}</div>`;
 }
+// what the commanders on each side think of each other is worth here
+function bondLines(cf) {
+  const me = C.player, foe = cf.att === me ? cf.def : cf.att, ours = K.sideOf(cf, me) || [me], theirs = K.foeSide(cf, me);
+  const H = (o, foes, us) => BD.sideLines(K.cfFleets(cf, o), foes).slice(0, 3).map(([t, good]) => `<span class="${good === us ? 'good' : 'bad'}">${us ? '' : 'Theirs: '}${esc(t)}</span>`).join('');
+  const h = H(me, theirs, true) + H(foe, ours, false); return h ? `<div class="bparl"><div class="kicker">The captains</div>${h}</div>` : '';
+}
 function battlePrompt(cf, A0, D0) {
   const me = C.player, w = C.worlds[cf.world], att = cf.att === me; sfx && sfx('prompt'); /* the die is cast (audio.js, A1 gap 2) */
   // fleets a week out that arrive while the battle is joined: the forecast counts them, so the balance shows them too
@@ -1653,7 +1675,7 @@ function battlePrompt(cf, A0, D0) {
     <div class="bop" data-tip="${tipA('Balance of power: fleets, crews and condition, with the world\'s platforms on the defender\'s side')}"><span style="width:${Math.round(share * 100)}%;background:${meC}"></span><span style="width:${Math.round((1 - share) * 100)}%;background:${foeC}"></span><em style="left:${Math.round(share * 100)}%"></em></div>
     <div class="bopl"><b>${fmt(myS)}</b><span class="${lc}" data-tip="${tipA('From 300 dry runs of this battle on auto-resolve. Red figures on the cards are each ship\'s chance of being lost.')}">Auto-resolve: ${label} · ${Math.round(myWin * 100)}% to win · we lose ${range(myLost)}, they lose ${range(foeLost)}</span><b>${fmt(foeS)}</b></div>${incLine(incA, cf.att)}${incLine(incD, cf.def)}
     ${cf.parley && cf.parley.lines.length ? `<div class="bparl"><div class="kicker">At the parley</div>${cf.parley.lines.map(l => `<span>${esc(l)}</span>`).join('')}</div>` : ''}
-    ${fightWins(cf, fc, att, myLost)}
+    ${bondLines(cf)}${fightWins(cf, fc, att, myLost)}
     <div class="bsides">${sideCards(cf, cf.att, false, att, fc)}${sideCards(cf, cf.def, cf.withWorld, !att, fc)}</div>
     <label class="bskip" data-tip="${tipA('Battles the forecast calls certain (97% or better, with no ship of ours expected lost) are auto-resolved after a short notice with a Fight it anyway button.')}"><input type="checkbox" data-skipsure ${OPTS.skipTrivial !== false ? 'checked' : ''}> Auto-resolve sure wins without asking</label>`,
     [[canW ? 'withdraw' : 'nowithdraw', sp ? (att ? 'Break off' : 'Break through') : att ? 'Withdraw' : 'Abandon orbit', canW ? '' : 'off', sp ? (att ? 'Let them go and turn for home. Every ship takes 8–18% hull damage on the way out.' : 'Run the gauntlet: hold your course for your destination under fire. Every ship takes 8–18% hull damage.') : canW ? (att ? 'Pull back to your nearest world. Every ship takes 8–18% hull damage on the way out, and you cannot slip away from this enemy here again next week.' : 'Fall back and leave the world to its platforms and garrison. Every ship takes 8–18% hull damage on the way out.') : 'You withdrew from this enemy here last week: this time you must fight.'], ['auto', 'Auto-resolve', '', `${Math.round(myWin * 100)}% to win`], ['fight', 'Take command ▸', 'go', 'Fight it in real time on the tactical map']], { enter: 'fight', esc: null, cls: 'battle wide' });
@@ -1672,8 +1694,9 @@ function battleResult(cf, res, snap, W0) {
   const GD = res.grade && K.GRADES[res.grade], sp0 = res.spoils || {}, foeN = K.BLOC_NAME[won ? (cf.att === me ? cf.def : cf.att) : (cf.att === me ? cf.att : cf.def)];
   const gradeLine = GD ? `<div class="vgrade g-${res.grade} ${won ? 'ours' : 'theirs'}"><b>${won ? 'Grade: ' : 'Theirs: '}${GD.name}</b><span>${esc(GD.text)}</span><span class="vgx">${[sp0.inf ? `${won ? '+' : 'They gain '}${sp0.inf} influence` : '', sp0.weary ? `${won ? foeN : 'Our'} war-weariness +${sp0.weary}` : '', sp0.xp ? `${won ? 'Our' : 'Their'} commanders +${sp0.xp} xp` : '', `the court ${GD.react >= 1.5 ? 'rejoices' : GD.react >= 1 ? 'approves' : 'counts the cost'}`].filter(Boolean).join(' · ')}</span>${!res.tactical && won && res.grade === 'victory' ? `<span class="vgcap">Auto-resolve never rises above Victory. Decisive victories and Annihilations are won by taking command.</span>` : ''}</div>` : '';
   const rivL = (res.rivals || []).map(e => { const c = C.cmdrs.find(x => x.id === e.id), R = c && RV.rivalRec(c); if (!R) return ''; return `<div class="rivline">${faceSVG(c, { size: 34 })}<div><b>${esc(c.name)}, ${esc(R.epithet)}</b><span>${e.kind === 'beat' ? (e.first ? 'Beat us here. A new rival.' : 'Has beaten us again.') : (e.first ? 'Got away from us here. A new rival.' : 'Got away again.')} ${esc(RV.recordLine(R))}.${e.learned ? ` Learned from it: <em>${esc(CM.TALENT[e.learned].name)}</em>.` : ''}</span></div></div>`; }).join('');
+  const bondR = (res.bonds || []).length ? `<div class="bparl"><div class="kicker">The captains</div>${res.bonds.slice().sort((x, y) => !!y.now - !!x.now || Math.abs(y.d) - Math.abs(x.d)).slice(0, 4).map(r => { const a = BD.byId(r.a), b = BD.byId(r.b); return a && b ? `<span class="${r.d > 0 ? 'good' : 'bad'}">${esc(a.name)} and ${esc(b.name)}: ${esc(r.why)} (${sgn(Math.round(r.d))})${r.now ? `. They ${BD.LEVEL[r.now].phrase} now` : ''}</span>` : ''; }).join('')}</div>` : '';
   const parl = cf.parley && cf.parley.lines.length && !res.surrendered && !res.terms ? `<div class="bparl"><div class="kicker">At the parley</div>${cf.parley.lines.map(l => `<span>${esc(l)}</span>`).join('')}</div>` : '';
-  return modal(`<div class="kicker">${cf.space ? 'Battle in deep space off ' : 'Battle of '}${nm(cf.world)} · ${date(C.turn)}</div><h2 class="${won ? 'good' : 'bad'}">${grade}</h2>${gradeLine}${parl}${rivL}${after}${res.aar ? aarHTML(res.aar, meSide) : ''}<div class="bsides">${col(0)}${col(1)}</div>`, [['ok', 'Continue', 'go']], { enter: 'ok', esc: 'ok', cls: 'battle wide' });
+  return modal(`<div class="kicker">${cf.space ? 'Battle in deep space off ' : 'Battle of '}${nm(cf.world)} · ${date(C.turn)}</div><h2 class="${won ? 'good' : 'bad'}">${grade}</h2>${gradeLine}${parl}${rivL}${bondR}${after}${res.aar ? aarHTML(res.aar, meSide) : ''}<div class="bsides">${col(0)}${col(1)}</div>`, [['ok', 'Continue', 'go']], { enter: 'ok', esc: 'ok', cls: 'battle wide' });
 }
 // the after-action report of a battle fought on the tactical map
 function aarHTML(A, meSide) {

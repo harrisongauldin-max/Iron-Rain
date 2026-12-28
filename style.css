@@ -1690,3 +1690,12 @@ body.conn #conn .cpan{gap:12px;padding:7px 14px;background:rgba(6,7,11,.6);borde
 @media (max-width:900px){.cbsides,.modes{grid-template-columns:1fr}}
 .modes .btn{align-self:stretch;display:flex;flex-direction:column;justify-content:flex-start}body.mcus .modes span{display:none}
 #custom .cbt .btn{padding:4px 7px;font-size:10px;letter-spacing:.06em}.cbh b,.cbh span{white-space:nowrap}.cbh .btn{padding:3px 7px;font-size:9.5px}
+
+/* bonds between commanders (js/bonds.js) */
+.cbonds{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0}.cbonds .bd{font-size:10px;padding:1px 6px;border:1px solid rgba(255,255,255,.14);cursor:help;white-space:nowrap}
+.bd.sworn,.bd.friend{color:#9be8a8}.bd.rival,.bd.feud{color:#ff8a7a}.bd.sworn{border-color:rgba(155,232,168,.5)}.bd.feud{border-color:rgba(255,138,122,.55)}
+.bdwhy{display:block;font-size:10.5px;line-height:1.35}.bdwhy.good{color:#9be8a8}.bdwhy.bad{color:#ff8a7a}
+.bdcols{display:grid;grid-template-columns:1fr 1fr;gap:16px;text-align:left;margin-top:8px}.bdrow{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:7px 9px;margin-top:6px;border:1px solid var(--line);background:rgba(255,255,255,.025);cursor:help}
+.bdrow>div{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:1px 10px;font-size:12px}.bdrow b{font-family:var(--serif);font-weight:500}.bdrow b:last-of-type{text-align:right;grid-row:1;grid-column:2}.bdrow i{font-style:normal;grid-column:1/-1;text-align:center;font-size:11px;color:#9be8a8}.bdrow.rival i,.bdrow.feud i{color:#ff8a7a}.bdrow span{grid-column:1/-1;text-align:center;font-size:11px;color:var(--dim)}.bdrow svg{flex:none}
+.bdfaces{display:flex;justify-content:center;gap:40px;margin:4px 0 12px}.bdfaces>div{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px}.bdfaces b{font-family:var(--serif)}.bdfaces span{color:var(--dim);font-size:11px}
+@media (max-width:900px){.bdcols{grid-template-columns:1fr}}
