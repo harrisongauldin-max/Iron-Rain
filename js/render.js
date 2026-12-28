@@ -261,7 +261,7 @@ const storms = (uvw, list, jets) => {
 // night-side lightning in a cloud deck: a cell flashes for one frame in sixty or so, brighter at its centre
 const lightning = (uvw, cells, rate) => { const c = floor(uvw.mul(cells)), hv = hash(c.x.mul(7.13).add(c.y.mul(113.7)).add(floor(SH.time.mul(9)).mul(.731)));
   const on = step(one.sub(rate), hv), f = fract(uvw.mul(cells)).sub(.5), cen = smoothstep(.5, .05, length(f)); return on.mul(cen); };
-const WORLDM = new Set(), byLook = m => { m.customProgramCacheKey = () => 'world' + (BL.fine() ? 1 : 0); WORLDM.add(m); m.addEventListener('dispose', () => WORLDM.delete(m)); return m; }; // a world's shader differs between the lighter presets and High and Ultra
+const WORLDM = new Set(), byLook = m => { const key = m.customProgramCacheKey; m.customProgramCacheKey = function () { return key.call(this) + (BL.fine() ? '|near' : ''); }; if (!WORLDM.size) WORLDM.fine = BL.fine(); WORLDM.add(m); m.addEventListener('dispose', () => WORLDM.delete(m)); return m; }; // a world's shader differs between the lighter presets and High and Ultra
 const planetMat = (atmo, o = {}) => {
   const GAS = !!o.gas, AIR = o.air ? 1 : 0, BUMP = o.bump ?? 1, RING = !!o.ring, AUR = o.aurora, MOONS = !!o.moons;
   const U = { map: texU(), night: texU(), m0: uniform(new THREE.Vector4(0, 0, 0, 1e-6)), m1: uniform(new THREE.Vector4(0, 0, 0, 1e-6)), m2: uniform(new THREE.Vector4(0, 0, 0, 1e-6)), m3: uniform(new THREE.Vector4(0, 0, 0, 1e-6)),
@@ -700,7 +700,7 @@ function buildPost() {
 }
 export function applyQuality() { // after the preset changes
   if (!renderer) return;
-  DPR = Math.min(preset().dpr, window.devicePixelRatio || 1); renderer.setPixelRatio(DPR); renderer.setSize(S.W, S.H); buildPost(); BL.applyLook(); for (const m of WORLDM) m.needsUpdate = true;
+  DPR = Math.min(preset().dpr, window.devicePixelRatio || 1); renderer.setPixelRatio(DPR); renderer.setSize(S.W, S.H); buildPost(); BL.applyLook(); if (WORLDM.fine !== BL.fine()) { WORLDM.fine = BL.fine(); for (const m of WORLDM) m.needsUpdate = true; }
   if (GEN.workers.length || GEN.fallback) upgradePlanets();
 }
 export function setBloomK(k) { if (bloomPass) bloomPass.strength.value = .85 * k; }
