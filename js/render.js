@@ -277,6 +277,13 @@ const planetMat = (atmo, o = {}) => {
     // below a texel, warp the lookup with fine noise: coasts and band edges go ragged instead of stair-stepping
     const fw = length(fwidth(vP)).toVar(), wz = one.sub(smoothstep(.3, 1, fw.mul(1400))), w2 = float(.5).mul(one.sub(smoothstep(.25, .5, fw.mul(2800))));
     const uvw = uv().add(tx.mul(1.6).mul(wz).mul(vec2(n3(vP.mul(1400)).add(w2.mul(n3(vP.mul(2800).add(2)))), n3(vP.mul(1400).add(5)).add(w2.mul(n3(vP.mul(2800).add(7))))))).toVar();
+    // right down close, where one texel of the painted map covers many pixels: bend the lookup at coarser scales too, then snap it
+    // to whole texels with a thin blended edge. Every shore, forest edge and snow line breaks up into a ragged crisp one, not a blur
+    const tp = tx.x.mul(TAU).div(max(fw, 1e-7)).toVar(), near = GAS ? float(0) : smoothstep(1, 2.6, tp).toVar();
+    if (!GAS) {
+      const w1 = vec2(n3(vP.mul(420).add(11)), n3(vP.mul(420).add(23))).mul(1.5).add(vec2(n3(vP.mul(5600).add(3)), n3(vP.mul(5600).add(9))).mul(.34).mul(smoothstep(6, 20, tp)));
+      const p = uvw.add(tx.mul(w1).mul(near)).div(tx).sub(.5).toVar(), c = floor(p), f = p.sub(c), e = clamp(float(1.4).div(tp), .06, .5);
+      uvw.assign(mix(uvw, c.add(smoothstep(float(.5).sub(e), float(.5).add(e), f)).add(.5).mul(tx), near)); }
     if (GAS) storms(uvw, o.storms, 1); // the giants' weather: bands sliding, storms turning
     const t = U.map.at(uvw).toVar(), base = t.rgb.toVar(), land = one.sub(t.a).toVar();
     // relief: from the painted elevation map when there is one, else from the colour map's own brightness
@@ -288,7 +295,7 @@ const planetMat = (atmo, o = {}) => {
     const N = normalize(N0.sub(rk.mul(BUMP * 1.5).mul(T.mul(hu.sub(h0)).add(B.mul(hv.sub(h0)))))).toVar();
     // fine detail below the map's own resolution: fades in only where a texel covers more than a few pixels
     let det = float(0);
-    for (let k = 0; k < 4; k++) { const f = 96 * Math.pow(4, k), a = one.sub(smoothstep(.07, .25, fw.mul(f)));
+    for (let k = 0; k < (GAS ? 4 : 5); k++) { const f = 96 * Math.pow(4, k), a = one.sub(smoothstep(.07, .25, fw.mul(f)));
       const q = GAS ? vP.mul(vec3(f, f * 5, f)) : vP.mul(f); det = det.add(n3(q.add(k * 7.31)).mul(a).mul(.5 / (1 + k * .6))); }
     det = det.toVar();
     base.mulAssign(one.add(det.mul(GAS ? .08 : .62).mul(land.mul(.75).add(.25))));
@@ -330,7 +337,12 @@ const planetMat = (atmo, o = {}) => {
         col.addAssign(vec3(1, .42, .16).mul(base).mul(smoothstep(-.08, .02, nl0)).mul(one.sub(smoothstep(.02, .2, nl0))).mul(.4)); } // sunset band along the terminator
     }
     const H = normalize(L.add(V));
-    col.addAssign(vec3(1, .93, .8).mul(pow(max(dot(N, H), 0), 420)).mul(t.a).mul(smoothstep(0, .15, nl0)).mul(.7).mul(sh));
+    if (GAS) col.addAssign(vec3(1, .93, .8).mul(pow(max(dot(N, H), 0), 420)).mul(t.a).mul(smoothstep(0, .15, nl0)).mul(.7).mul(sh));
+    else { // the Sun on the sea: a small bright heart in a long scatter of glitter, each facet of the swell catching it or not, and never a white ball
+      const wv = vec2(0).toVar(); for (const [f, a] of [[240, .8], [900, .8], [3600, 1], [13000, 1]]) wv.addAssign(vec2(n3(vP.mul(f).add(4)), n3(vP.mul(f).add(31))).mul(one.sub(smoothstep(.2, .6, fw.mul(f)))).mul(a));
+      const Nw = normalize(N0.add(T.mul(wv.x).add(B.mul(wv.y)).mul(.16))), nh0 = max(dot(N0, H), 0), sea = t.a.mul(smoothstep(0, .15, nl0)).mul(sh).toVar();
+      col.addAssign(vec3(1, .93, .8).mul(pow(max(dot(Nw, H), 0), 520).mul(.62).add(pow(nh0, 90).mul(.07))).mul(sea));
+      col.mulAssign(one.add(wv.x.mul(.1).mul(t.a))); } // and the swell itself, just seen
     col.addAssign(vec3(1, .9, .75).mul(pow(max(dot(N0, H), 0), 60)).mul(t.a).mul(smoothstep(0, .15, nl0)).mul(.035).mul(sh));
     col.addAssign(vec3(1, .95, .85).mul(pow(max(dot(N0, H), 0), 14)).mul(t.a).mul(fr).mul(smoothstep(0, .2, nl0)).mul(.25).mul(sh)); // the sea's broad fresnel sheen toward the limb
     const nt = U.night.at(uvw).rgb.toVar();
@@ -373,11 +385,14 @@ const cloudMat = (o = {}) => { // the cloud deck, its edges broken into wisps an
     const N = normalize(vN), L = normalize(U.sunPos.sub(positionWorld)), V = normalize(cameraPosition.sub(positionWorld)), nl = dot(N, L).toVar(), c = U.map.at(uvw).toVar();
     const vP = positionGeometry.toVar(), fw = length(fwidth(vP)).toVar();
     let d = float(0), s = float(0);
-    for (let k = 0; k < 4; k++) { const f = 60 * Math.pow(3, k), a = one.sub(smoothstep(.06, .22, fw.mul(f))).div(1 + k).toVar();
+    for (let k = 0; k < 6; k++) { const f = 60 * Math.pow(3, k), a = one.sub(smoothstep(.06, .22, fw.mul(f))).div(1 + k).toVar();
       d = d.add(n3(vP.mul(vec3(f, f * 1.6, f)).add(k * 3.7)).mul(a)); s = s.add(a); }
     const dd = d.div(max(s, 1)).toVar(); // where s is 0 so is d: the deck keeps its painted edge
     const al = clamp(c.a.add(dd.mul(.5).mul(one.sub(abs(c.a.mul(2).sub(1))))).add(dd.mul(.06)), 0, 1).toVar();
-    const shade = dd.mul(.22).add(.8);
+    // close to, the painted deck is only a density: billows decide where there is cloud and where clear air, with thick white tops
+    const near = one.sub(smoothstep(.1, .6, fw.mul(230))).toVar(), full = d.mul(.42).toVar(), bil = smoothstep(.3, .8, c.a.mul(1.15).add(full.mul(.62)).add(.04)).mul(smoothstep(.02, .16, c.a));
+    al.assign(mix(al, bil, near.mul(.9)));
+    const shade = dd.mul(.22).add(.8).add(full.mul(.3).mul(near));
     const mu = max(dot(N, V), 0), fr = pow(one.sub(mu), 3);
     // thicker cloud is brighter on top and bluer-grey where it is thin and lit from behind; a warm edge at the terminator
     const lit = max(nl, 0).mul(1.1).add(.03).add(smoothstep(-.12, .12, nl).mul(.1)).toVar();
