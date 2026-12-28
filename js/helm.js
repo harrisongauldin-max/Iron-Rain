@@ -87,7 +87,7 @@ function next(c) {
 // guns that would reach the target now, of all her guns; and whether a missile rack does
 function bearing(s, t) {
   const r = { n: 0, of: 0, max: 0, msl: 0, mslR: 0, ammo: 0 }; const d = t ? hyp(t.x - s.x, t.y - s.y) : 1e18, h = t ? Math.atan2(t.y - s.y, t.x - s.x) : 0;
-  for (const w of s.weapons) { const D = w.def; if (D.pd || D.manual) continue;
+  for (const w of s.weapons) { const D = w.def; if (D.pd || D.manual || w.out) continue;
     if (D.kind === 'missile') { r.ammo += Math.floor(w.ammo); if (w.ammo >= 1) { r.mslR = Math.max(r.mslR, D.range); if (d < D.range) r.msl++; } continue; }
     const k = w.guns || 1; r.of += k; r.max = Math.max(r.max, D.range); if (w.ammo >= 1 && d < D.range && (D.arc >= PI || Math.abs(angDiff(s.a + w.dir, h)) < D.arc)) r.n += k; }
   return r;
@@ -96,8 +96,8 @@ function bearing(s, t) {
 // ---------------------------------------------------------------- the marks on the view and the panel
 function build() {
   if (!el) { el = document.createElement('div'); el.id = 'conn';
-    el.innerHTML = `<div class="cx ring"></div><div class="cx tgt"><span></span></div><div class="cx way"><span></span></div>
-      <div class="cwarn"></div><div class="cpan"><div class="cown"></div><div class="cthr"><i></i><b></b></div><div class="cmain"><div class="cn"></div><div class="cst"></div></div>
+    el.innerHTML = `<div class="cx ring"></div><div class="cx tgt"><span></span><div class="tdmg"></div></div><div class="cx way"><span></span></div>
+      <div class="cwarn"></div><div class="cpan"><div class="cown"></div><div class="cthr"><i></i><b></b></div><div class="cdmg"></div><div class="cmain"><div class="cn"></div><div class="cst"></div></div>
       <div class="ckeys"><span><kbd>Mouse</kbd>nose</span><span><kbd>Wheel</kbd>drive</span><span><kbd>Left</kbd>guns</span><span><kbd>Right</kbd>look round</span><span><kbd>T</kbd>missiles</span><span><kbd>Shift+T</kbd>all racks</span><span><kbd>F</kbd>close up</span><span><kbd>Tab</kbd>next target</span><span><kbd>R</kbd>turn over</span><span><kbd>X</kbd>cut the drive</span><span><kbd>B</kbd>brace</span><span><kbd>M</kbd>map and bars</span><span><kbd>Z</kbd>give her back</span></div></div>`;
     document.body.appendChild(el); }
   el.classList.remove('hide'); hudT = 0; el.classList.add('keys'); setTimeout(() => { if (el) el.classList.remove('keys'); }, 14000); // the keys show at first, and with M after that
@@ -117,11 +117,27 @@ function hud(c, s) {
   el.querySelector('.cthr i').style.height = pct(c.thr); set(el.querySelector('.cthr b'), pct(c.thr));
   set(el.querySelector('.cn'), `${s.title || s.def.name}<em>${Math.round(v)} km/s</em>`);
   set(el.querySelector('.cst'), `<span>Hull <b>${pct(s.hp / s.def.hp)}</b></span><span>Shields <b>${mx > 0 ? pct(s.sh / mx) : 'down'}</b></span><span>He-3 <b>${pct(s.fuel)}</b></span>${b.mslR || b.ammo ? `<span>Missiles <b>${b.ammo}</b></span>` : ''}`
-    + `<div>${s.emp > 0 ? `EMP: her systems are down for ${Math.ceil(s.emp)} s` : !c.on ? 'Closing speed: her captain flies until the enemy is in reach (Shift+X to stop it)' : c.flip ? 'Turning over: burn to lose way' : !t ? 'No target ahead' : b.n ? `${b.n} of ${b.of} guns bear` : b.of ? `Guns reach ${km(b.max)}` : ''}</div>`);
+    + `<div>${s.emp > 0 ? `EMP: her systems are down for ${Math.ceil(s.emp)} s` : !c.on ? 'Closing speed: her captain flies until the enemy is in reach (Shift+X to stop it)' : s.driftT > S.time ? `Her drive is out: adrift for ${Math.ceil(s.driftT - S.time)} s` : c.flip ? 'Turning over: burn to lose way' : !t ? 'No target ahead' : b.n ? `${b.n} of ${b.of} guns bear` : b.of ? `Guns reach ${km(b.max)}` : ''}</div>`);
   if (t) { const dx = t.x - s.x, dy = t.y - s.y, d = hyp(dx, dy) || 1, cl = -((t.vx - s.vx) * dx + (t.vy - s.vy) * dy) / d;
-    set(el.querySelector('.tgt span'), `<b>${t.title || t.def.name}</b>${km(d)}<br>${cl >= 0 ? 'closing' : 'opening'} ${Math.round(Math.abs(cl))} km/s<br>hull ${pct(t.hp / t.def.hp)}`); el.querySelector('.tgt').classList.toggle('reach', b.n > 0); }
+    set(el.querySelector('.tgt span'), `<b>${t.title || t.def.name}</b>${km(d)}<br>${cl >= 0 ? 'closing' : 'opening'} ${Math.round(Math.abs(cl))} km/s<br>hull ${pct(t.hp / t.def.hp)}${t.driftT > S.time ? '<br>adrift, her drive is out' : ''}`); el.querySelector('.tgt').classList.toggle('reach', b.n > 0); }
+  set(el.querySelector('.cdmg'), plan(s, 84)); set(el.querySelector('.tdmg'), t && t.sub ? plan(t, 58) : '');
   set(el.querySelector('.way span'), 'her way');
   salvos(c, s, b);
+}
+// a ship seen from above, bow up, with what has been shot out of her in red: guns, drive bells, bridge, and the two halves of her shield
+const tone = v => v <= 0 ? 'x' : v < .5 ? 'h' : 'k';
+function plan(s, px) {
+  const P = S.planOf && S.planOf(s); if (!P || !s.sub) return ''; const n = P.length - 1, x0 = P[0][0], x1 = P[n][0], w = Math.max(...P.map(p => p[1])), W = w + .22, T = x1 + .1, H = x1 - x0 + .3, f = v => v.toFixed(2);
+  const L = P.map(([x, h]) => `${f(-h)},${f(-x)}`).concat(P.slice().reverse().map(([x, h]) => `${f(h)},${f(-x)}`)).join(' '), hf = x => { const i = clamp((x - x0) / (x1 - x0) * n, 0, n), a = Math.floor(i), b = Math.min(n, a + 1); return P[a][1] + (P[b][1] - P[a][1]) * (i - a); };
+  const mx = shMax(s) / 2, arc = (v, sd) => mx > 0 ? `<path class="s" d="M${f(sd * w * .5)},${f(-x1 + .02)} Q${f(sd * (w + .28))},${f(-(x0 + x1) / 2)} ${f(sd * w * .5)},${f(-x0 - .02)}" style="opacity:${f(.12 + .88 * clamp(v / mx, 0, 1))}"/>` : '';
+  const bells = P.bells.length ? P.bells : [0], N = bells.length, dark = s.driftT > S.time ? N : s.sub.eng > .8 ? 0 : Math.min(N - 1, Math.round((1 - s.sub.eng) * N)), sd = s.engSd || 1, off = new Set(bells.map((z, i) => [z * sd, i]).sort((a, b) => b[0] - a[0]).slice(0, dark).map(q => q[1])), eg = Math.min(.09, w * .8 / Math.sqrt(N));
+  const guns = s.weapons.map(g => { if (g.def.turn === 0 || g.def.nuke) return ''; const x = clamp(g.ox, x0 + .08, x1 - .08), h = hf(x) * .8, y = clamp(g.oy, -h, h), r = g.def.pd ? .035 : .06, c = g.out ? 'x' : g.dm > .5 ? 'h' : 'k'; return g.def.kind === 'missile' ? `<rect class="${c}" x="${f(y - r)}" y="${f(-x - r)}" width="${f(r * 2)}" height="${f(r * 2)}"/>` : `<circle class="${c}" cx="${f(y)}" cy="${f(-x)}" r="${r}"/>`; }).join('');
+  return `<svg viewBox="${f(-W)} ${f(-T)} ${f(W * 2)} ${f(H)}" style="height:${px}px;width:${Math.round(px * W * 2 / H)}px">${arc(s.shP, -1)}${arc(s.shS, 1)}<polygon points="${L}"/><path class="b ${tone(s.sub.bridge)}" d="M0,${f(-x1 * .55 - .07)}l.06,.12h-.12z"/>${bells.map((z, i) => `<rect class="${off.has(i) ? 'x' : 'e'}" x="${f(clamp(z, -w, w) - eg / 2)}" y="${f(-x0 + .02)}" width="${f(eg)}" height=".09"/>`).join('')}${guns}</svg>`;
+}
+// a gun shot away, said at once: hers, or the target's
+export function mountOut(s, w) {
+  const c = S.conn; if (!c || (s !== c.s && s !== c.t)) return; const D = w.def, side = w.oy > .05 ? 'starboard ' : w.oy < -.05 ? 'port ' : '';
+  toast(`${s === c.s ? 'Our' : `${s.title || s.def.name}:`} ${side}${D.name.toLowerCase()} shot away`, s === c.s ? 'bad' : 'good', s);
 }
 // the missile fight in one line each: what is coming at her, what her own racks would do, and what the last salvo did
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, hullTo = (a, b) => pct(b) === pct(a) ? 'shields hold' : `hull ${pct(a)} <i>&gt;</i> ${pct(b)}`;

@@ -29,7 +29,7 @@ function mount(e, d) {
   const D = WPN[m.w]; const guns = m.guns || 1;
   let mag = D.mag * (D.battery ? guns : 1); if (D.nuke && d.nukeMag) mag = d.nukeMag;
   return { def: D, ox: m.x, oy: m.y, dir: (m.dir || 0) * PI / 180, guns, mag, ammo: mag, cd: Math.random() * D.reload * (D.pd ? 1 : TEMPO), scan: Math.random() * .3,
-    target: null, ang: 0, salvo: 0, st: 0, stg: null, volley: 0, vt: 0, mx: 0, my: 0, nfill: 0 };
+    target: null, ang: 0, salvo: 0, st: 0, stg: null, volley: 0, vt: 0, mx: 0, my: 0, nfill: 0, dm: 0, out: false };
 }
 export function makeShip(type, team, x, y, a = 0) {
   const d = defOf(team, type);
@@ -953,6 +953,7 @@ function updWeapons(s, dt) {
     if (D.battery && s.burnT > S.time) { w.target = null; continue; } // burning flat out: the gun decks are secured
     if (s.cold || s.darkT > S.time) { w.target = null; continue; } // cold: every gun holds
     const mR = s.def.vr0 || s.r, mx = s.x + (ca * w.ox - sa * w.oy) * mR, my = s.y + (sa * w.ox + ca * w.oy) * mR; w.mx = mx; w.my = my;
+    if (w.out) { w.target = null; w.salvo = w.volley = w.chg = 0; continue; } // shot away: this mount is silent until it is repaired
     if (off) { w.salvo = 0; w.volley = 0; w.chg = 0; continue; }
     if (w.chg) { // a bow lance building its charge: when the capacitors are full it fires down the bore, wherever the bow now points
       if (S.time >= w.chg) { const tt = w.chgT && !w.chgT.dead ? w.chgT : null; let ang = s.a + w.dir; if (tt) ang += clamp(angDiff(ang, lead(mx, my, s.vx, s.vy, tt.x, tt.y, tt.vx, tt.vy, D.speed)), -D.gimbal, D.gimbal); w.chg = 0; fire(s, w, mx, my, ang, D, true); }
@@ -1099,7 +1100,7 @@ export function damage(s, amt, team, x, y, kind, src) {
   }
   const before = s.hp; s.hp -= amt; s.flash = .12; s.hitSum = (s.hitSum || 0) + amt; if (x != null) { s.hitX = x; s.hitY = y; } /* for the renderer: where she was struck and how hard */ if (S.hooks && S.hooks.hit) S.hooks.hit(s, amt, team, src, kind);
   if (src && src.team !== s.team && !src.dead) { const dealt = Math.min(amt, before); addXp(src, dealt * .02); if (src.cmdr) addRenown(src.cmdr, dealt * .005); }
-  if (s.sub && kind !== 'internal' && s.hp > 0) hitSubsystem(s, amt, x, y, src);
+  if (s.sub && kind !== 'internal' && s.hp > 0) { hitSubsystem(s, amt, x, y, src); hitMount(s, amt, x, y, src); }
   if (s.def.crew > 2) {
     const cb = s.crew; s.crewBefore = cb; const k = amt / s.def.hp * s.def.crew * rand(.7, 1.3); s.crew = Math.max(0, s.crew - k);
     if (cb > 0) s.marines = Math.max(0, Math.min(s.marines, s.crew) - k * (s.marines / cb));
@@ -1114,15 +1115,30 @@ function hitSubsystem(s, amt, x, y, src) {
   const rl = angDiff(s.a, Math.atan2(y - s.y, x - s.x)), rel = Math.abs(rl), gs = rl >= 0 ? 'gunsS' : 'gunsP'; // the guns of the broadside that was struck
   if (src && src.aimSub && Math.random() < .6) k = src.aimSub === 'guns' ? gs : src.aimSub;
   else k = rel > 2.3 ? 'eng' : rel < .55 ? 'bridge' : (Math.random() < .6 ? gs : 'shld');
+  if (k === 'eng') s.engSd = rl >= 0 ? 1 : -1; // which quarter took it: those bells go dark first
   const b = s.sub[k]; if (b == null) return; s.sub[k] = Math.max(0, b - amt / (s.def.hp * .22));
   if (b > 0 && s.sub[k] <= 0) {
     const nm = SUBS.find(e => e[0] === k)[1];
     if (s.team === 0 && S.time - (s.subT || -99) > 10) { s.subT = S.time; toast(s.def.name + ': ' + nm + ' knocked out', 'bad', s); } else if (src && src.team === 0 && s.def.cmd && S.time - (s.subT || -99) > 20) { s.subT = S.time; toast('Enemy ' + s.def.name + ': ' + nm + ' knocked out', 'good', s); }
     burst(s.x, s.y, s.vx, s.vy, 20, 0xffcf8a, s.r * 3, .7);
     if (k === 'shld') { s.sh = 0; s.shDown = S.time; }
+    if (k === 'eng') s.driftT = S.time + DRIFT; // the drive is out: she keeps the way she has until her engineers get a little of it back
     if (k === 'bridge') { s.loy = Math.max(loyFloor(s), s.loy - .2 * resist(s)); if (s.cmdr && Math.random() < .25) commanderLost(s.cmdr, s, 'bridge'); }
   }
 }
+// the gun or rack nearest the blow takes a share of it, and one that has taken enough is out: no more fire from there.
+// Her spinal guns and her nukes lie deep in the hull and are not lost this way. Damage control brings a mount back
+// after a long quiet spell, a depot or a yard sooner.
+const DRIFT = 10; // seconds adrift
+const mountHp = (s, D) => s.def.hp * clamp(1 / s.weapons.length, .015, .2) * (D.pd ? .5 : 1); // the more guns she has, the less each can take: a hull shot to pieces has lost about half of them
+function hitMount(s, amt, x, y, src) {
+  if (x == null || s.def.static) return; const R = s.def.vr0 || s.r, c = Math.cos(s.a), n = Math.sin(s.a); let hx = ((x - s.x) * c + (y - s.y) * n) / R, hy = (-(x - s.x) * n + (y - s.y) * c) / R; const l = hyp(hx, hy); if (l > 1) { hx /= l; hy /= l; }
+  let w = null, bs = 1e9; for (const o of s.weapons) { if (o.out || o.def.turn === 0 || o.def.nuke) continue; const q = hyp(o.ox - hx, o.oy - hy) * rand(.7, 1.3); if (q < bs) { bs = q; w = o; } }
+  if (!w || bs > .9) return; w.dm += amt * .6 * (src && src.aimSub === 'guns' ? 1.6 : 1) / mountHp(s, w.def);
+  if (w.dm < 1) return; w.dm = 1; w.out = true; w.outT = S.time; w.target = null; w.salvo = w.volley = w.chg = 0;
+  burst(w.mx || s.x, w.my || s.y, s.vx, s.vy, 14, 0xffb36b, s.r * 2, .6); if (S.hooks && S.hooks.mountOut) S.hooks.mountOut(s, w, src);
+}
+const mend = (s, v) => { for (const w of s.weapons) if (w.dm > 0) { w.dm = Math.max(0, w.dm - v); if (w.out && w.dm <= .5) w.out = false; } };
 let lastAlert = -99, lastStationAlert = -99;
 function alertAttack(s) {
   if (s === S.stations[0]) { if (S.time - lastStationAlert > 12) { lastStationAlert = S.time; toast('Citadel under fire!', 'bad', s, true); sfx('alarm'); } }
@@ -1319,7 +1335,7 @@ export function update(dt) {
     const ce = crewEff(s);
     s.derelict = d.crew >= 12 && ce < .12;
     const crewHelm = d.crew > 2 ? .45 + .55 * Math.sqrt(ce) : 1;
-    const eng = s.sub ? (s.sub.eng <= 0 ? (s.engWreck ? .03 : .15) : .55 + .45 * s.sub.eng) : 1;
+    const eng = s.sub ? (s.driftT > S.time ? .02 : s.sub.eng <= 0 ? (s.engWreck ? .03 : .15) : .55 + .45 * s.sub.eng) : 1;
     const br = s.sub ? (s.sub.bridge <= 0 ? .6 : .85 + .15 * s.sub.bridge) : 1;
     s.hf = disabled(s) ? 0 : crewHelm * eng * br * (1 + .2 * bonus(s, 'helm') + .1 * bonus(s, 'peerless')) * (s.fuel > 0 ? 1 : .03) * (s.burnT > S.time ? 1.8 : 1) * (s.helmT > S.time ? 1.4 : 1) * (s.cold ? .15 : 1); /* cold: the drives at a whisper */
     const gq = v => v <= 0 ? .35 : .6 + .4 * v; s.gP = s.sub ? gq(s.sub.gunsP) : 1; s.gS = s.sub ? gq(s.sub.gunsS) : 1; // each broadside by its own gun decks
@@ -1341,6 +1357,7 @@ export function update(dt) {
     if (!d.static && d.crew > 2 && !disabled(s) && S.time - s.lastHit > 8) {
       if (s.hp < d.hp * .7) s.hp += d.hp * .006 * ce * dt;
       if (s.sub) for (const k in s.sub) if (s.sub[k] < .5) s.sub[k] = Math.min(.5, s.sub[k] + .008 * ce * dt);
+      if (s.sub) mend(s, .008 * ce * dt);
     }
     if (d.static && s.team < 2 && !s.derelict && S.time - s.lastHit > 10 && s.hp < d.hp) s.hp = Math.min(d.hp, s.hp + d.hp * .003 * dt);
     s.moraleT -= dt; if (s.moraleT <= 0) { s.moraleT = 1; moraleTick(s); }
@@ -1441,6 +1458,7 @@ function serviceShip(s, dt, rate, full) {
   if (d.supply && s.supply < d.supply) { const add = Math.min(d.supply - s.supply, d.supply * .08 * dt, S.ord[T]); s.supply += add; S.ord[T] -= add; }
   if (s.fuel < 1) { const add = Math.min(1 - s.fuel, .12 * dt * rate), cost = add * (d.value || 100) * .05; if (S.res[s.team] >= cost) { s.fuel += add; S.res[s.team] -= cost; } }
   if (s.sub) for (const k in s.sub) if (s.sub[k] < 1) s.sub[k] = Math.min(1, s.sub[k] + .06 * dt * rate);
+  if (s.sub) mend(s, .06 * dt * rate);
   for (const w of s.weapons) {
     if (w.ammo >= w.mag) continue;
     if (w.def.nuke) { if (!full) continue; w.nfill += dt / 12; if (w.nfill >= 1 && S.ord[T] >= NUKE_COST.ord && S.res[T] >= NUKE_COST.he) { S.ord[T] -= NUKE_COST.ord; S.res[T] -= NUKE_COST.he; w.ammo++; w.nfill = 0; if (T === 0) toast(`Nuclear missile restocked (−${NUKE_COST.ord} ordnance, −${NUKE_COST.he} He-3)`, ''); } else if (w.nfill > 1) w.nfill = 1; }

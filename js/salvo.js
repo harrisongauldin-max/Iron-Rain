@@ -26,15 +26,15 @@ export function rackful(ships, t) {
   return out;
 }
 const isRack = D => D.kind === 'missile' && !D.manual && !D.emp;
-const ready = (w, D) => isRack(D) && w.ammo >= 1 && w.cd <= .3 && !w.salvo;
-export const rackWait = s => { let c = 1e9; for (const w of s.weapons) if (isRack(w.def) && w.ammo >= 1) c = Math.min(c, w.cd); return c; };
+const ready = (w, D) => isRack(D) && !w.out && w.ammo >= 1 && w.cd <= .3 && !w.salvo;
+export const rackWait = s => { let c = 1e9; for (const w of s.weapons) if (isRack(w.def) && !w.out && w.ammo >= 1) c = Math.min(c, w.cd); return c; };
 
 function* play(T, mis) {
   const bodies = [], mounts = [], shots = [], hits = [], r = { down: 0, hits, wide: 0, first: 0, last: 0 };
   for (const o of S.ships) { if (o.team !== T.team || o.dead || o.docked || hyp(o.x - T.x, o.y - T.y) > COVER) continue;
     const b = { s: o, x: o.x, y: o.y, vx: o.vx, vy: o.vy, small: o.def.fighter || o.def.boarder, r: o.sh > 0 ? o.r * 1.25 : o.r * .85 }; bodies.push(b);
     if (disabled(o) || o.cold || o.darkT > S.time) continue; const c = Math.cos(o.a), n = Math.sin(o.a), R = o.def.vr0 || o.r;
-    for (const w of o.weapons) { const D = w.def; if (!D.pd || !(w.ammo > 0 || o.def.static)) continue;
+    for (const w of o.weapons) { const D = w.def; if (!D.pd || w.out || !(w.ammo > 0 || o.def.static)) continue;
       mounts.push({ b, D, ox: (c * w.ox - n * w.oy) * R, oy: (n * w.ox + c * w.oy) * R, ang: w.ang, base: o.a + (w.dir || 0), cd: 0, scan: ran(0, .3), t: null, gf: (o.gf || 1) * (w.oy > .01 ? o.gS : w.oy < -.01 ? o.gP : ((o.gP ?? 1) + (o.gS ?? 1)) / 2 || 1) * (w.km || 1), spr: D.spread * (1 - .15 * (o.rank || 0)) * (o.lockT > S.time ? .35 : 1) }); } }
   const G = grav(T.x, T.y), gx = G.x / 60, gy = G.y / 60; // the pull here, on every missile alike; what it does to the ships is in their own acceleration
   for (const b of bodies) { const a = accel.get(b.s); b.ax = a && S.time - a.t < 1 ? a.x / 60 : 0; b.ay = a && S.time - a.t < 1 ? a.y / 60 : 0; }

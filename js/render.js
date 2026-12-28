@@ -1282,7 +1282,7 @@ function sceneFrame() {
     const st = RCLK < v.hvT ? 'f' : dark || s.cold || RCLK < v.ltT ? 'd' : 'n'; /* the hull flashes only on a heavy blow; running cold, or with her power failing, she shows no lights */ if (v.st !== st) { v.st = st; v.hull.material = v.mats[st]; for (const m of v.sup) m.material = v.mats[st]; }
     const thr = clamp(s.throttle, 0, 1), burn = s.throttle > 1 ? 1 + .5 * Math.log1p(s.throttle - 1) : 1; // a transit burn runs the drive past its battle rating
     v.mats.bell.emissiveIntensity = dark ? 0 : thr * 1.6;
-    if (thr > .04 && !dark && !(S.gx && S.gx.plumes === false)) {
+    if (thr > .04 && !dark && !(s.driftT > S.time) && !(S.gx && S.gx.plumes === false)) {
       // a fusion torch: a long narrow tail whose length follows the throttle (and a transit burn), a white-hot throat, glare on the stern
       const L = vr * (1.1 + 3.2 * thr) * burn * v.sput * (1 + .028 * Math.sin(RCLK * 71 + s.id * 1.9) + .012 * Math.sin(RCLK * 157 + s.id * .7)) /* a steady shimmer, not per-frame noise */, W = vr * (s.def.fighter ? .3 : .38), ca = Math.cos(s.a), sa = Math.sin(s.a), bx = s.x - ca * vr * (-v.xmin + .05), by = s.y - sa * vr * (-v.xmin + .05);
       const pc = 0x9cc6ff, al = Math.min(1, .5 + thr * .5), fl = .93 + .07 * Math.sin(S.time * 41 + s.id) + .03 * Math.sin(S.time * 97 + s.id * 3), nb = Math.max(1, v.bells.length);
@@ -1293,7 +1293,7 @@ function sceneFrame() {
         B.plume.add(bx + ox, by + oy, 1, pl * .42 * fl, pw * .55, s.a, 0xffffff, al, 2.2); /* the white throat */ }
         if (vz > 20 && !connV) B.glow.add(bx + ox - ca * pw * .3, by + oy - sa * pw * .3, 1, pw * 1.2, pw * 1.2, 0, pc, thr * (connV ? .14 : .35), 1.4); } /* and its glare on the stern */
       if (vz > 14 && v.nozzles) { _FM.makeRotationFromEuler(v.g.rotation); const q = al * fl, Lf = L / Math.max(1, Math.sqrt(nb) * .8); let tx = 0, th = 0, ty = 0;
-        for (const [nx, nh, nz, nr] of v.nozzles) { _FP.set(nx * vr, nh * vr, nz * vr).applyMatrix4(_FM); const fx = s.x - O.x + _FP.x, fy = s.y - O.y + _FP.z; tx += fx / nb; th += _FP.y / nb; ty += fy / nb; // a blue sheath round a white core
+        const out = nozzlesOut(s, v); for (const [nx, nh, nz, nr] of v.nozzles) { if (out.has(nz + nh * 9)) continue; _FP.set(nx * vr, nh * vr, nz * vr).applyMatrix4(_FM); const fx = s.x - O.x + _FP.x, fy = s.y - O.y + _FP.z; tx += fx / nb; th += _FP.y / nb; ty += fy / nb; // a blue sheath round a white core
           BL.flame(fx, _FP.y, fy, s.a, Lf * 1.3, nr * vr * 1.05, .14 * q, .36 * q, 1 * q); BL.flame(fx, _FP.y, fy, s.a, Lf * .45, nr * vr * .62, 1.3 * q, 1.7 * q, 2.3 * q); }
         if (connV) BL.torchLight(tx - ca * vr * .3, th, ty - sa * vr * .3, vr, thr * fl); }
       if (vz > 24 && !connV) B.sglow.add(bx + ca * vr * .22, by + sa * vr * .22, 1.2, vr * .9, vr * .55, s.a, pc, thr * .16 * fl, 1.2); /* the torch lighting her aft quarter, a warm wash on the hull */
@@ -1520,6 +1520,15 @@ function makeShip(s) {
 // Recoil and hits kick a damped spring in roll, yaw and pitch: quick and light on small hulls, slow and heavy on capitals.
 // A hit lights where it landed and throws sparks; only a heavy blow flashes the whole hull. Hits that bite leave scars,
 // and as her hull fails the scars vent atmosphere, then burn, her lights stutter and her drive coughs.
+// the drive bells that are dark: they go out one after another as the engines are hit, from the side that was struck, and
+// all of them while she drifts
+const NO_BELL = new Set();
+function nozzlesOut(s, v) {
+  if (!s.sub || s.sub.eng > .8 && !(s.driftT > S.time)) return NO_BELL; const N = v.nozzles.length, n = s.driftT > S.time ? N : Math.min(N - 1, Math.round((1 - s.sub.eng) * N)), key = n + '|' + (s.engSd || 1);
+  if (v._outK !== key) { v._outK = key; v._out = new Set(v.nozzles.map(q => [q[2] * (s.engSd || 1) + q[1] * .1, q[2] + q[1] * 9]).sort((a, b) => b[0] - a[0]).slice(0, n).map(q => q[1])); } return v._out;
+}
+// her plan from above, for the helm's damage diagram: half-widths from stern to bow, in hull units
+S.planOf = s => { const v = shipVis.get(s.id); if (!v || !v.hw) return null; if (!v.plan) { hullX(v); v.plan = []; for (let i = 0; i <= 22; i++) { const x = v.xlo + (v.xmax - v.xlo) * i / 22; v.plan.push([x, i === 0 || i === 22 ? skinW(v, x) * .5 : skinW(v, x)]); } v.plan.bells = (v.nozzles || []).map(q => q[2]); } return v.plan; };
 const recoilK = w => { const t = S.time - (w.fT ?? -9); return t < 0 || t > .7 ? 0 : t < .025 ? t / .025 : Math.exp(-(t - .025) * 7); };
 function scarAt(v, th, out) { // a point on the hull's skin toward local bearing th
   const cx = Math.cos(th), sy = Math.sin(th), lx = clamp(cx, -.85, .85) * .85, hw = v.hw ? v.hw(lx) : .22;
@@ -1622,6 +1631,10 @@ function shipFx(s, v, vr, vz, dark) {
     for (const [down, lx, side] of [[sb.eng <= 0, v.xlo * .85, 0], [sb.bridge <= 0, v.xmax * .15, 0], [sb.gunsP <= 0, 0, -1], [sb.gunsS <= 0, 0, 1]]) if (down && Math.random() < 2 * dt) {
       const ly = side * skinW(v, lx) * (.8 + Math.random() * .2), lx2 = lx + rand(-.12, .12), wx = s.x + (lx2 * ca - ly * sa) * vr, wy = s.y + (lx2 * sa + ly * ca) * vr;
       S.parts.push({ x: wx, y: wy, vx: s.vx + (-sa * side) * rand(5, 20) + rand(-10, 10), vy: s.vy + (ca * side) * rand(5, 20) + rand(-10, 10), life: rand(1.2, 2.4), max: 2.4, size: vr * .05 + 2, col: 0x3a3430, smoke: 1, drag: .5 }); } }
+  if (parts && dt > 0) for (const w of s.weapons) if (w.out) { hullX(v); const lx = clamp(w.ox, v.xlo * .95, v.xmax * .95), ly = clamp(w.oy, -skinW(v, lx) * .8, skinW(v, lx) * .8), fresh = S.time - w.outT < 6; // a gun shot away burns, then smokes
+    if (Math.random() < (fresh ? 9 : 1.6) * dt) { const wx = s.x + (lx * ca - ly * sa) * vr, wy = s.y + (lx * sa + ly * ca) * vr;
+      S.parts.push({ x: wx, y: wy, vx: s.vx + rand(-14, 14), vy: s.vy + rand(-14, 14), life: rand(.8, 1.8), max: 1.8, size: vr * .035 + 1, col: 0x2e2824, smoke: 1, drag: .6 });
+      if (fresh) S.parts.push({ x: wx, y: wy, vx: s.vx + rand(-160, 160), vy: s.vy + rand(-160, 160), life: rand(.15, .4), max: .4, size: 2, col: 0xffb060, spark: 1, drag: 3 }); } }
   if (hp < .35 && !dark && dt > 0 && RCLK > v.ltT + .15 && Math.random() < 1.6 * dt) v.ltT = RCLK + rand(.04, .12); // her lights stutter
   if (hp < .2 && dt > 0 && RCLK > v.cutT + .3 && Math.random() < .8 * dt) v.cutT = RCLK + rand(.06, .14); // and her drive coughs
   v.sput = hp >= .2 ? 1 : RCLK < v.cutT ? .2 : .82 + .18 * Math.sin(RCLK * 23 + s.id) * Math.sin(RCLK * 7.3 + s.id * .4);
@@ -1713,8 +1726,16 @@ function turrets(s, z, top, R = s.r, v = null) {
   _TM.makeRotationFromEuler(v.g.rotation); const hy = v.g.rotation.y, topU = top / R;
   const put = (inst, lx, lh, ly, yaw, elev, sx, sy, sz, col) => { _TP.set(lx * R, lh * R, ly * R).applyMatrix4(_TM); _TT.makeRotationY(yaw); if (elev) _TT.multiply(_TZ.makeRotationZ(elev)); _TT.scale(_TS.set(sx, sy, sz)); _TF.multiplyMatrices(_TM, _TT); inst.addM(_TF, s.x + _TP.x, s.y + _TP.z, _TP.y, col); };
   const col = hex(S.teamc[s.team].main), dead = disabled(s);
+  // a mount shot away: torn black plate round a hole that burns hard at first and glows for as long as it is out
+  const wreck = (w, lx, h, ly, r) => { const k0 = Math.abs(w.ox * 73.1 + w.oy * 31.7);
+    for (let i = 0; i < 5; i++) { const a = k0 + i * 1.26, q = r * (.45 + .3 * Math.sin(k0 * 3 + i * 5)); put(turretM.box, lx + Math.cos(a) * q, h, ly + Math.sin(a) * q, a + .6, .5 + .5 * Math.sin(k0 + i * 2.3), r * R * .7, r * R * .1, r * R * .45, 0x100d0c); }
+    _TP.set(lx * R, h * R, ly * R).applyMatrix4(_TM); const age = S.time - (w.outT ?? -99), hot = clamp(1 - age / 14, 0, 1), fl = .75 + .25 * Math.sin(RCLK * 11 + k0) * Math.sin(RCLK * 7.3 + k0 * 2), x = s.x + _TP.x, y = s.y + _TP.z, q = r * R;
+    B.glow.add(x, y, _TP.y + q * .3, q * (2.2 + 2.4 * hot), q * (2.2 + 2.4 * hot), 0, 0xff6a24, (.3 + .5 * hot) * fl, 1.5);
+    if (hot > 0) for (let i = 0; i < 3; i++) { const f = (RCLK * (1.3 + i * .23) + k0 + i * .37) % 1, sz = q * (1 + 1.3 * f) * (.6 + .6 * hot); B.fire.add(x + Math.sin(k0 + i * 2.1) * q * .4, y + Math.cos(k0 + i * 2.1) * q * .4, _TP.y + q * (.3 + 1.6 * f), sz, sz, k0 + i + f, f < .3 ? 0xffd070 : f < .65 ? 0xff8a38 : 0xb03412, (1 - f) * .8 * hot, 1.4); } };
+  if (is3d && v.nozzles && s.sub) { const out = nozzlesOut(s, v); for (const [nx, nh, nz, nr] of v.nozzles) if (out.has(nz + nh * 9)) put(turretM.base, nx - .004, nh, nz, 0, PI / 2, nr * R * 1.03, .02 * R, nr * R * 1.03, 0x0c0b0b); } // a dead bell is a black hole in her stern
   for (const w of s.weapons) {
     const D = w.def;
+    if (w.out) { const [lx, ly] = loc(w); if (D.battery && is3d) { const y1 = (w.oy < 0 ? -1 : 1) * (hw ? hw(lx) : Math.abs(ly)) * .97; wreck(w, lx, topU * .3, y1, .075); continue; } wreck(w, lx, v.deck ? v.deck(lx, ly) : topU, ly, D.pd ? .045 : .07); if (D.kind === 'missile') continue; }
     if (D.kind === 'missile') { const sz = R * .08, [lx, ly] = loc(w), h = v.deck ? v.deck(lx, ly) : topU; put(turretM.box, lx, h - sz * .1 / R, ly, 0, 0, sz, sz * .32, sz * .8, D.nuke ? 0x5a1a14 : D.emp ? 0x1a3a5a : 0x1a1a1e); continue; } // a flush silo hatch
     if (D.turn === 0) continue;
     if (D.battery && is3d) continue; // broadside rail guns: they are the gun houses built along the hull's flanks
@@ -1729,10 +1750,12 @@ function turrets(s, z, top, R = s.r, v = null) {
     const lenM = D.pd ? (flak ? 1.1 : 1.7) : 2, pivM = D.pd ? (flak ? .05 : .2) : .18, thM = D.pd ? (flak ? .18 : .2) : .26;
     const C = v.deck ? mountClear(v, lx, ly, trU, lenM * trU, (pivM + thM * .5) * trU, D.pd ? [0] : [-.3 * trU, .3 * trU]) : { hi: topU, lo: topU, el: null };
     const sy0 = tr * (flak ? .35 : .8); // the barbette, from the lowest deck under it to its own height above the highest
-    put(turretM.base, lx, C.lo - trU * .08, ly, yaw, 0, tr, sy0 + (C.hi - C.lo) * R / .64, tr, dead ? 0x3a3a3a : D.pd ? 0x3a3a40 : 0x4a4844);
+    put(turretM.base, lx, C.lo - trU * .08, ly, yaw, 0, tr, sy0 + (C.hi - C.lo) * R / .64, tr, w.out ? 0x141110 : dead ? 0x3a3a3a : D.pd ? 0x3a3a40 : 0x4a4844);
     const eT = clearAt(C, yaw); if (w._elT !== RCLK) { w._elT = RCLK; const e0 = w._el ?? eT; w._el = Math.max(eT - .04, e0 + (eT - e0) * (1 - Math.exp(-(eT > e0 ? 14 : 5) * GDT))); } // lift quickly, settle slowly
     const e = Math.max(0, w._el), ce = Math.cos(e), se = Math.sin(e), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const bc = dead ? 0x555555 : w.ammo <= 0 ? 0x5a4a40 : 0x6e6a64, rb = recoilK(w) * trU * (D.pd ? .25 : .55); // the barrels slam back along their own line and run out again
+    if (w.out) { const k0 = w.ox * 7.3 + w.oy * 3.1; // shot away: a burnt stump, its barrels thrown askew
+      for (const k of D.pd ? [0] : [-.3, .3]) put(turretM.barrel, lx + sy * trU * k, C.hi + pivM * trU * .6, ly + cy * trU * k, yaw + Math.sin(k0 + k * 9) * .7, .5 * Math.sin(k0 * 2 + k * 5), tr * lenM * (k > 0 ? .55 : .8), tr * thM, tr * thM, 0x1c1815); continue; }
     const bx = lx - cy * ce * rb, bh = C.hi + pivM * trU - se * rb, by = ly + sy * ce * rb;
     if (D.pd) { put(turretM.barrel, bx, bh, by, yaw, e, tr * lenM, tr * thM, tr * thM, bc); continue; }
     for (const k of [-.3, .3]) put(turretM.barrel, bx + sy * trU * k, bh, by + cy * trU * k, yaw, e, tr * lenM, tr * thM, tr * thM, bc); // twin barrels

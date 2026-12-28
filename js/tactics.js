@@ -1,6 +1,7 @@
 // The tactical layer of a campaign battle: pacing (the approach runs fast until the fleets close), readability
 // (a tactical overlay of ranges, arcs and fire; a kill feed; hit marks and callouts) and the battle zone. The
 // rules of the fight itself live in sim.js; this module only watches it, draws it and nudges the clock.
+import * as HM from './helm.js';
 import { S } from './state.js';
 import { logLine, speedTxt } from './ui.js';
 import { projectTo } from './cam.js';
@@ -20,7 +21,7 @@ export const T = { feed: [], callouts: [], hits: [], tac: false, ff: false, prev
 
 export function setup() {
   Object.assign(T, { met: false, meet: null, userSpeed: false, spdMine: null, framed: false, glide: null, tags: null, tagT: 0, dmg: [{}, {}], kills: [], rain: [], feed: [], callouts: [], hits: [], beams: [], ff: false, ffOff: false, stall: false, stallG: null, stallM: null, stallT: 0, prev: S.speed || 1, contact: false, lastCheck: 0, engaged: false, foe0: str(1), real: 0, slowUntil: 0, slowPrev: 1, lastSlow: -99 });
-  S.hooks = { kill: onKill, shDown: onShDown, hit: onHit, absorb: onAbsorb, halfDown: onHalfDown, note: (t, c) => push(t, c), board: onBoard, beam: onBeam, wrecked: onWrecked, nuke: onNuke, voice, capture: onCapture, ripple: onRipple, bombFx, banner }; T.rip = []; T.bombs = []; T.decks = new Map(); CO.reset(); T.hullTold = new Set(); T.nukes = [0, 0]; S.wash = [];
+  S.hooks = { kill: onKill, shDown: onShDown, hit: onHit, absorb: onAbsorb, halfDown: onHalfDown, note: (t, c) => push(t, c), board: onBoard, beam: onBeam, wrecked: onWrecked, nuke: onNuke, voice, capture: onCapture, ripple: onRipple, bombFx, banner, mountOut: HM.mountOut }; T.rip = []; T.bombs = []; T.decks = new Map(); CO.reset(); T.hullTold = new Set(); T.nukes = [0, 0]; S.wash = [];
   S.battleOverlay = draw; SNS.setup(); S.decksFn = decks; S.boardAim0 = null; DIR.cur = null; DIR.heat = new Map(); DIR.lastCut = -99; S.pip = null;
 }
 // ---------------------------------------------------------------- comms: who speaks for what happened

@@ -1666,3 +1666,8 @@ body.conn #conn .cpan{gap:12px;padding:7px 14px;background:rgba(6,7,11,.6);borde
 #conn .cwarn kbd,#conn .cown kbd{font:11px ui-monospace,Consolas,monospace;color:var(--gold)}#conn .cown kbd{display:inline-block;min-width:58px}
 #conn .cown{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;background:rgba(6,7,11,.6);padding:6px 12px;line-height:1.5;color:var(--dim)}#conn .cown.on{display:block}#conn .cown b{color:var(--ivory);font-weight:600}#conn .cown .past{color:var(--gold)}
 #conn.keys .ckeys,body.connall #conn .ckeys{bottom:calc(100% + 78px)}
+/* the damage plan at the helm: hers in the panel, the target's beside its mark */
+#conn .cdmg{display:flex;align-items:center;margin-right:6px}#conn .cdmg svg,#conn .tdmg svg{display:block;overflow:visible}
+#conn svg polygon{fill:rgba(239,230,210,.1);stroke:rgba(239,230,210,.55);stroke-width:.018}#conn svg .s{fill:none;stroke:#8fd3ff;stroke-width:.045}
+#conn svg .k{fill:var(--ivory)}#conn svg .h{fill:var(--gold)}#conn svg .x{fill:var(--red-hi)}#conn svg .e{fill:#8fc7e8}
+#conn .tdmg{position:absolute;right:30px;top:20px}
