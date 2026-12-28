@@ -70,8 +70,9 @@ export function brace(s, side, T = 8) {
   if (move > 0) { s[o] -= move; s[k] += move; } s.sh = s.shP + s.shS; s.shFlash = .35; s.shA = s.a + side * PI / 2;
   return true;
 }
-// where the threat to a ship lies: the bow lance charging at it, else the nearest enemy warship
+// where the threat to a ship lies: the bow lance charging at it, else a salvo coming in, else the nearest enemy warship
 export function threatSide(s) {
+  if (!(s.lanceT > S.time)) { let n = 0, q = 0; for (const m of S.missiles) if (m.t === s && !m.dead && m.team !== s.team && hyp(m.x - s.x, m.y - s.y) < 9000) { n++; q += sideOf(s, m.x, m.y); } if (n >= 3 && q) return Math.sign(q); } // a salvo on its way in
   const by = s.lanceT > S.time && s.lanceBy && !s.lanceBy.dead ? s.lanceBy : nearestFoe(s, 3500);
   return by ? sideOf(s, by.x, by.y) : 1;
 }
@@ -917,6 +918,8 @@ function pickTarget(s, w, mx, my) {
   // flown by hand: the guns fire on the player's trigger at the player's target, the racks for the length of a volley
   { const c = D.pd ? null : flown(s); if (c) { const t = c.t; if (!t || t.dead || !(D.kind === 'missile' ? c.volley > S.time : c.fire) || (D.breach && !bigHull(t))) return null;
     const d = hyp(t.x - mx, t.y - my); return d < D.range && losClear(mx, my, t.x, t.y) && (D.arc >= PI || Math.abs(angDiff(base, Math.atan2(t.y - my, t.x - mx))) < D.arc + .3) ? t : null; } }
+  // the whole group's racks on the player's word (Shift+T at the helm): the ships that sail with her fire at her target
+  if (s.volT > S.time && D.kind === 'missile' && !D.emp && s.volAt && !s.volAt.dead && !s.volAt.surrendered && (!D.breach || bigHull(s.volAt)) && hyp(s.volAt.x - mx, s.volAt.y - my) < D.range && losClear(mx, my, s.volAt.x, s.volAt.y)) return s.volAt;
   const ot = orderTarget(s);
   if (ot && !ot.dead && !D.pd && !D.emp && !(D.breach && !bigHull(ot)) && ot.vis[s.team] && !ot.surrendered) {
     const d = hyp(ot.x - mx, ot.y - my);
@@ -1566,7 +1569,7 @@ function updShots(dt) {
   S.shots = S.shots.filter(p => !p.dead);
 }
 export function killMissile(m, intercepted) {
-  if (m.dead) return; m.dead = true;
+  if (m.dead) return; m.dead = true; m.icpt = !!intercepted; // how she ended, for the salvo count (salvo.js)
   if (S.dbgMis) S.dbgMis(m, intercepted); /* test harnesses only */
   if (m.nuke && !intercepted) { nukeBlast(m.x, m.y, m.vx, m.vy, m.team); return; }
   if (m.emp && !intercepted) { empBlast(m.x, m.y, m.vx * .3, m.vy * .3); return; }
@@ -1600,6 +1603,7 @@ function updMissiles(dt) {
       let hit = null; const fuse = m.nuke ? 60 : (m.emp ? 40 : 10);
       query(m.x, m.y, 30 + fuse, o => { if (o.team === m.team || o.dead || (o.team === 2 && o !== m.t) || (m.breach && (o.def.fighter || o.def.boarder))) return; /* U3: a torpedo or a ripWing's nuke is fused for a hull, and passes the small craft screening her */ if (hyp(o.x - m.x, o.y - m.y) < (o.sh > 0 ? o.r * 1.25 : o.r * .85) + fuse) { hit = o; return true; } });
       if (hit) {
+        m.struck = hit;
         if (m.nuke || m.emp) { if (m.emp) damage(hit, m.dmg, m.team, m.x, m.y, 'missile', m.src); killMissile(m, false); continue; }
         { const vis = !(hit.sh > 0) && S.skinAt ? S.skinAt(hit, m.x, m.y, m.vx - hit.vx, m.vy - hit.vy) : null, mx0 = m.x, my0 = m.y; // it bursts on her skin as drawn, not on the hit circle
           if (vis) { m.x = vis[0]; m.y = vis[1]; } killMissile(m, false); m.x = mx0; m.y = my0;

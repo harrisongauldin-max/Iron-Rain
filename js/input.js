@@ -1,3 +1,4 @@
+import * as SV from './salvo.js';
 import { S } from './state.js';
 import { WORLD, BODIES } from './data.js';
 import { clamp, hyp } from './util.js';
@@ -229,6 +230,7 @@ export function initInput(cv, mm) {
   mm.addEventListener('mousemove', e => { if (mmDrag) { const [x, y] = mmWorld(e); S.cam.x = x; S.cam.y = y; } });
 }
 export function camUpdate(dt) {
+  SV.tick(); // the salvo forecasts, a slice a frame
   if (S.conn) { S.conn.cam(dt); if (S.conn) return; } // a ship is flown by hand: the camera is hers (helm.js)
   const sp = 900 / S.cam.z * dt, c = S.cam, M = S.mouse;
   // the follow camera rides with its ship (and on with her wreck); the view eases down to it and back up after

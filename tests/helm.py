@@ -70,4 +70,4 @@ async def main():
         await pg.evaluate(STEP, 60); await shot('5-back'); await b.close()
     ok(not errs, 'no page errors', errs[:3])
     print('FAIL' if fails else 'PASS', fails); sys.exit(1 if fails else 0)
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())

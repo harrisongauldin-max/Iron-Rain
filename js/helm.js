@@ -12,6 +12,7 @@ import { setIdle, shMax } from './sim.js';
 import { toast, forceUI } from './ui.js';
 import { sfx } from './audio.js';
 import * as TC from './tactics.js';
+import * as SV from './salvo.js';
 
 const hyp = Math.hypot, PI = Math.PI;
 const LENS = 50, EL = 14 * PI / 180;        // a wider lens than the fleet view, fourteen degrees above the plane
@@ -96,8 +97,8 @@ function bearing(s, t) {
 function build() {
   if (!el) { el = document.createElement('div'); el.id = 'conn';
     el.innerHTML = `<div class="cx ring"></div><div class="cx tgt"><span></span></div><div class="cx way"><span></span></div>
-      <div class="cwarn"></div><div class="cpan"><div class="cthr"><i></i><b></b></div><div class="cmain"><div class="cn"></div><div class="cst"></div></div>
-      <div class="ckeys"><span><kbd>Mouse</kbd>nose</span><span><kbd>Wheel</kbd>drive</span><span><kbd>Left</kbd>guns</span><span><kbd>Right</kbd>look round</span><span><kbd>T</kbd>missiles</span><span><kbd>Tab</kbd>next target</span><span><kbd>R</kbd>turn over</span><span><kbd>X</kbd>cut the drive</span><span><kbd>B</kbd>brace</span><span><kbd>M</kbd>map and bars</span><span><kbd>Z</kbd>give her back</span></div></div>`;
+      <div class="cwarn"></div><div class="cpan"><div class="cown"></div><div class="cthr"><i></i><b></b></div><div class="cmain"><div class="cn"></div><div class="cst"></div></div>
+      <div class="ckeys"><span><kbd>Mouse</kbd>nose</span><span><kbd>Wheel</kbd>drive</span><span><kbd>Left</kbd>guns</span><span><kbd>Right</kbd>look round</span><span><kbd>T</kbd>missiles</span><span><kbd>Shift+T</kbd>all racks</span><span><kbd>F</kbd>close up</span><span><kbd>Tab</kbd>next target</span><span><kbd>R</kbd>turn over</span><span><kbd>X</kbd>cut the drive</span><span><kbd>B</kbd>brace</span><span><kbd>M</kbd>map and bars</span><span><kbd>Z</kbd>give her back</span></div></div>`;
     document.body.appendChild(el); }
   el.classList.remove('hide'); hudT = 0; el.classList.add('keys'); setTimeout(() => { if (el) el.classList.remove('keys'); }, 14000); // the keys show at first, and with M after that
 }
@@ -120,8 +121,24 @@ function hud(c, s) {
   if (t) { const dx = t.x - s.x, dy = t.y - s.y, d = hyp(dx, dy) || 1, cl = -((t.vx - s.vx) * dx + (t.vy - s.vy) * dy) / d;
     set(el.querySelector('.tgt span'), `<b>${t.title || t.def.name}</b>${km(d)}<br>${cl >= 0 ? 'closing' : 'opening'} ${Math.round(Math.abs(cl))} km/s<br>hull ${pct(t.hp / t.def.hp)}`); el.querySelector('.tgt').classList.toggle('reach', b.n > 0); }
   set(el.querySelector('.way span'), 'her way');
-  let n = 0, eta = 1e9; for (const m of S.missiles) if (!m.dead && m.team !== 0 && m.t === s) { n++; eta = Math.min(eta, hyp(m.x - s.x, m.y - s.y) / Math.max(60, hyp(m.vx - s.vx, m.vy - s.vy))); }
-  const w = el.querySelector('.cwarn'); w.classList.toggle('on', n > 0); if (n) set(w, `<b>${n}</b> missile${n > 1 ? 's' : ''} at us<em>${Math.max(0, Math.round(eta))} s</em>`);
+  salvos(c, s, b);
+}
+// the missile fight in one line each: what is coming at her, what her own racks would do, and what the last salvo did
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, hullTo = (a, b) => pct(b) === pct(a) ? 'shields hold' : `hull ${pct(a)} <i>&gt;</i> ${pct(b)}`;
+const consort = s => S.ships.filter(o => o.team === 0 && !o.dead && !o.def.static && !o.def.fighter && !o.def.boarder && !o.def.shell && (o === s || (s.group ? o.group === s.group : hyp(o.x - s.x, o.y - s.y) < 6000)));
+function salvos(c, s, b) {
+  const w = el.querySelector('.cwarn'), I = SV.incoming(s), E = I ? null : SV.ended(s); w.classList.toggle('on', !!(I || E)); w.classList.toggle('past', !!E);
+  if (I) { const save = I.after != null && I.braced - I.after >= .01 && I.eta < 8 && !(s.braceT > S.time) && !((s.abCD || {}).brace > S.time);
+    set(w, `<b>${I.n}</b> missile${I.n > 1 ? 's' : ''}` + (I.hits == null ? '' : ` <u>-${I.down}</u> shot down${I.wide ? ` <u>-${I.wide}</u> miss` : ''} = <b>${I.hits}</b> hit${I.hits === 1 ? '' : 's'}`) + `<em>${Math.max(0, Math.round(I.eta))} s</em>`
+      + (I.after == null ? '' : `<div>${I.hits ? hullTo(I.hull, I.after) : 'none get through'}${save ? ` · <kbd>B</kbd> brace: ${pct(I.braced)}` : ''}${I.behind ? ` · ${I.behind} more behind` : ''}</div>`)); }
+  else if (E) set(w, `${plural(E.n, 'missile')}: ${E.down} shot down, ${E.wide ? `${E.wide} missed, ` : ''}${plural(E.hits, 'hit')}<div>${E.hits ? hullTo(E.hull0, E.hull1) : 'none got through'}</div>`);
+  // her own racks
+  const o = el.querySelector('.cown'), t = c.t, mine = SV.endedOurs(); let h = '';
+  if (t && b.msl) { const L = consort(s), line = (key, f, wait) => f ? `<div><kbd>${key}</kbd>${plural(f.n, 'missile')} <u>-${Math.round(f.down)}</u> shot down = <b>${Math.max(0, f.n - Math.round(f.down) - Math.round(f.wide))}</b> hit${f.n - Math.round(f.down) - Math.round(f.wide) === 1 ? '' : 's'} in ${Math.round(f.last)} s, ${f.hull < t.hp / t.def.hp - .005 ? `her hull ${pct(t.hp / t.def.hp)} <i>&gt;</i> ${pct(f.hull)}` : 'her shields hold'}</div>` : wait;
+    const cd = SV.rackWait(s), one = SV.shot('own' + s.id, [s], t), all = L.length > 1 ? SV.shot('all' + s.id, L, t) : null;
+    h = line('T', one, cd > .3 && cd < 1e8 ? `<div><kbd>T</kbd>racks reloading</div>` : '') + (all && (!one || all.n > one.n) ? line('Shift+T', all, '') : ''); }
+  if (mine) h += `<div class="past">Our ${plural(mine.n, 'missile')} at ${mine.T.title || mine.T.def.name}: ${mine.down} shot down, ${mine.wide ? `${mine.wide} missed, ` : ''}${plural(mine.hits, 'hit')}, ${mine.T.dead ? 'destroyed' : mine.hits ? hullTo(mine.hull0, mine.hull1) : 'no harm done'}</div>`;
+  set(o, h); o.classList.toggle('on', !!h);
 }
 
 // ---------------------------------------------------------------- the hands on her. These run before the battle's own keys and orders
@@ -145,7 +162,8 @@ export function initHelm(cv) {
     else if (k === 'm' && !e.repeat) document.body.classList.toggle('connall'); // the bars and the map, when they are wanted
     else if (k === 'r' && !e.repeat && c.on && hyp(c.s.vx, c.s.vy) > 5) { c.flip = true; c.hold = c.s.a; c.mx = S.mouse.x; c.my = S.mouse.y; sfx('ack'); }
     else if (k === 'tab') next(c);
-    else if (k === 't' && !e.repeat) { const b = bearing(c.s, c.t); if (!c.t || !b.msl) { toast(!b.ammo ? 'No missiles left' : !c.t ? 'No target ahead for the missiles' : `Out of missile reach (${km(b.mslR)})`, 'bad'); sfx('deny'); } else { c.volley = S.time + 3; sfx('ack'); } }
+    else if (k === 't' && !e.repeat) { const b = bearing(c.s, c.t); if (!c.t || !b.msl) { toast(!b.ammo ? 'No missiles left' : !c.t ? 'No target ahead for the missiles' : `Out of missile reach (${km(b.mslR)})`, 'bad'); sfx('deny'); } else { c.volley = S.time + 3; c.s.volT = S.time + 3; c.s.volAt = c.t; if (e.shiftKey) { const L = consort(c.s).filter(o => o !== c.s); for (const o of L) { o.volT = S.time + 3; o.volAt = c.t; } } sfx('ack'); } }
+    else if (k === 'f' && !e.repeat) closeUp(c.s);
   }, true);
   addEventListener('keyup', e => { const k = e.key.toLowerCase(); if (k in held) { held[k] = false; if (S.conn) { const c = S.conn; c.turn = (held.d ? 1 : 0) - (held.a ? 1 : 0); if (!c.turn && !c.rmb) stay(c); } } }, true);
   addEventListener('blur', () => { held.a = held.d = false; if (S.conn) { S.conn.fire = S.conn.rmb = false; S.conn.turn = 0; } });
@@ -153,6 +171,14 @@ export function initHelm(cv) {
     if (e.button === 0) c.fire = true; else if (e.button === 2) { c.hold = c.s.a; c.flip = false; c.rmb = true; } }, true);
   addEventListener('mouseup', e => { const c = S.conn; if (!c) return; if (e.button === 0) c.fire = false; else if (e.button === 2 && c.rmb) { c.rmb = false; stay(c); } if (e.target === cv) eat(e); }, true);
   addEventListener('wheel', e => { const c = S.conn; if (!c || e.target !== cv) return; eat(e); if (e.shiftKey) c.zoom = clamp(c.zoom * Math.exp((e.deltaY || e.deltaX) * .001), .6, 3); else c.thr = clamp(Math.round((c.thr - Math.sign(e.deltaY) * .05) * 100) / 100, 0, 1); }, { capture: true, passive: false });
+}
+// close up: her consorts take station round her, so that every ship's point defence covers the others. Again to open out
+function closeUp(s) {
+  const g = s.group; if (!g || g.members.length < 2) { toast('She has no consorts to close up', 'bad'); sfx('deny'); return; }
+  if (g.closed) { g.formation = g.closed.f; g.stance = g.closed.st; g.closed = null; toast('Open out: the group is back in its own formation', ''); }
+  else { g.closed = { f: g.formation, st: g.stance }; g.formation = 'screen'; g.stance = 'defensive'; for (const m of g.members) if (m !== g.flag && m !== s && !m.def.fighter && !m.def.boarder) { m.order = { type: 'form', g }; m.engage = null; }
+    toast(g.flag === s ? 'Close up on me: point defence covers every ship' : `Close up on ${name(g.flag)}: she leads this group`, 'good'); }
+  sfx('ack'); forceUI();
 }
 // keep the heading she has until the pointer moves
 function stay(c) { c.hold = c.s.a; c.flip = false; c.mx = S.mouse.x; c.my = S.mouse.y; }

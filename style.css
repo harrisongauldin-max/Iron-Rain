@@ -1653,10 +1653,16 @@ body:not(.conn) #conn{display:none}
 #conn .cmain{min-width:330px}#conn .cn{font:600 15px var(--serif);letter-spacing:.08em;margin-bottom:6px}#conn .cn em{font:500 13px ui-monospace,Consolas,monospace;letter-spacing:0;color:#8fc7e8;margin-left:14px}
 #conn .cst span{margin-right:14px;color:var(--dim)}#conn .cst b{color:var(--ivory);font-weight:500}#conn .cst div{margin-top:8px;color:var(--gold)}
 #conn .ckeys{display:grid;grid-template-columns:repeat(2,auto);gap:2px 16px;align-content:center;color:var(--dim);font-size:11px}
-#conn .ckeys kbd{display:inline-block;min-width:38px;color:var(--ivory);font:11px ui-monospace,Consolas,monospace}
+#conn .ckeys kbd{display:inline-block;min-width:38px;margin-right:6px;color:var(--ivory);font:11px ui-monospace,Consolas,monospace}
 body.conn:not(.connall) :is(#top,#bban,#bbar,#mini,#bdeck,#bfeed,#babhint){display:none!important}
 body.conn:not(.connall) #conn .cwarn{top:40px}
 body.conn #conn .cpan{gap:12px;padding:7px 14px;background:rgba(6,7,11,.6);border-top-width:1px}
 #conn .cthr{min-height:44px}#conn .cn{margin-bottom:3px}#conn .cst div{margin-top:4px}
-#conn .ckeys{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);grid-template-columns:repeat(6,auto);white-space:nowrap;background:rgba(6,7,11,.6);padding:6px 12px}
+#conn .ckeys{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);grid-template-columns:repeat(5,auto);white-space:nowrap;background:rgba(6,7,11,.6);padding:6px 12px}
 #conn.keys .ckeys,body.connall #conn .ckeys{display:grid}
+/* the missile fight at the helm: the salvo coming in, her own, and how the last one ended */
+#conn .cwarn{white-space:nowrap;text-align:center}#conn .cwarn div{margin-top:3px;font-size:12px;color:var(--ivory)}#conn .cwarn u,#conn .cown u{text-decoration:none;color:#8fd3ff}#conn .cwarn i,#conn .cown i{font-style:normal;color:var(--dim)}
+#conn .cwarn.past{border-left-color:var(--gold);color:var(--ivory);font-size:13px}
+#conn .cwarn kbd,#conn .cown kbd{font:11px ui-monospace,Consolas,monospace;color:var(--gold)}#conn .cown kbd{display:inline-block;min-width:58px}
+#conn .cown{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;background:rgba(6,7,11,.6);padding:6px 12px;line-height:1.5;color:var(--dim)}#conn .cown.on{display:block}#conn .cown b{color:var(--ivory);font-weight:600}#conn .cown .past{color:var(--gold)}
+#conn.keys .ckeys,body.connall #conn .ckeys{bottom:calc(100% + 78px)}

@@ -3,6 +3,7 @@
 // 32-bit GPU coordinates stay exact anywhere on a 160-million-unit map.
 // A 2D canvas laid over the 3D view carries the UI marks: rings, bars, labels, orders and tokens.
 // WebGPU: Three's WebGPURenderer, falling back by itself to its WebGL2 backend where the browser has no WebGPU.
+import * as SV from './salvo.js';
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { bloom } from '../vendor/three/tsl/BloomNode.js';
@@ -1993,6 +1994,8 @@ function drawOverlay(z, px, icons) {
       if (disabled(s) && (s.surrendered || s.derelict ? s.r * z > 3 : isSel || s.def.cmd || s.r * z > 14) && !(s.def.static && s.team === 2)) label(s.surrendered ? 'STRUCK COLORS' : s.derelict ? (s.team === 2 ? 'HULK' : 'DERELICT') : 'EMP ' + s.emp.toFixed(0) + 's', ...fp(s.x, s.y + s.r + 8 * px), s.surrendered ? 0xffffff : s.derelict ? 0xc0c4c8 : 0x8fd3ff);
     }
     if (!s.surrendered && !disabled(s) && (s.broken || s.waver > S.time) && (isSel || !minLab && (s.broken ? s.r * z > 2.5 || s.def.cmd : s.r * z > 6))) label(s.broken ? (s.orderly ? 'WITHDRAWING' : 'BROKEN · RUNNING') : 'WAVERING', ...fp(s.x, s.y + s.r + 8 * px), s.broken ? (s.team === 0 ? 0xff8a7a : 0xffd27a) : 0xe8c87e, false, true);
+    if (!S.conn && S.mode === 'battle' && s.team === 0 && s.sub && s.r * z > 5 && !disabled(s)) { const I = SV.incoming(s); // a salvo on its way to one of ours: how many, and how many of them will get through
+      if (I && I.n - I.down > 1) label(I.hits == null ? `${I.n} MISSILES · ${Math.round(I.eta)} S` : `${I.n} MISSILES -${I.down} = ${I.hits} · ${Math.round(I.eta)} S`, ...fp(s.x, s.y + s.r + 22 * px), I.hits ? 0xff8a7a : 0xcfd8e0, false, 'skip'); }
     if (!S.conn && s.cmdr && (isSel || !minLab && s.r * z > 14 && (S.mode !== 'battle' || s.hp < s.def.hp * .6 || S.time - (s.lastHit ?? -99) < 4) || S.inspect === s)) label('★ ' + s.cmdr.name, ...fp(s.x, s.y - Math.max(s.r + 12, 14 * px) - (s.def.shield ? 40 : 30) * px), s.team === 0 ? 0xf2c14e : hex(S.teamc[s.team].light));
     if (s.team === 2 && s.def.static && (isSel || S.inspect === s || s.r * z > 12)) label((s.derelict ? 'ABANDONED ' : 'NEUTRAL ') + s.def.name.toUpperCase(), ...fp(s.x, s.y + s.r + 8 * px), 0xc0c4c8);
     if (!S.conn && s.h && (isSel || s.r * z > 20) && s.team === 0 && (s.h.ripwing || s.h.starshell || s.h.boarder)) label([s.h.ripwing ? `${s.h.ripwing} ripWing${s.h.ripwing === 1 ? '' : 's'}` : '', s.h.starshell ? `${s.h.starshell} starShells` : '', s.h.boarder ? `${s.h.boarder} pod${s.h.boarder === 1 ? '' : 's'}` : '', s.hmode === 'hold' ? 'holding' : ''].filter(Boolean).join(' · '), ...fp(s.x, s.y + s.r + 8 * px + (disabled(s) ? 14 * px : 0)), 0xcfd8e0);
