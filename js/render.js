@@ -210,7 +210,7 @@ function starC(count, maxSize, alpha, spikes = false) {
 // the renderer sets them exactly as before. Texture slots hold a 1×1 placeholder until a map arrives.
 // the shader block keeps its TSL names (clamp, mix, length …) to itself
 const PROV_MAX = 32; // provinces a planet-war map may have (the owner colour table's size)
-const { planetMat, cloudMat, sunMat, atmoMat, ringMat, bgMat, batchMat, orbitMat, dustMat, SH } = (() => {
+const { CLOSE, planetMat, cloudMat, sunMat, atmoMat, ringMat, bgMat, batchMat, orbitMat, dustMat, SH } = (() => {
 const PH = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })();
 // a texture uniform that may be sampled at several places in one shader: setting .value updates every sample
 function texU(init = null) {
@@ -220,7 +220,7 @@ function texU(init = null) {
 }
 const { Fn, float, vec2, vec3, vec4, uniform, uv, varying, attribute, positionGeometry, normalGeometry, positionWorld, cameraPosition,
   modelWorldMatrix, cameraViewMatrix, cameraProjectionMatrix, fwidth, smoothstep, mix, dot, cross, normalize, length, fract, floor,
-  max, min, clamp, pow, abs, select, sin, cos, step, exp, hash } = TSL;
+  max, min, clamp, pow, abs, select, sin, cos, step, exp, hash, If } = TSL;
 const one = float(1);
 // shared per-frame uniforms: the view's size in pixels (for anything drawn a fixed number of pixels wide) and the clock
 const SH = { res: uniform(new THREE.Vector2(1, 1)), time: uniform(0) };
@@ -260,6 +260,7 @@ const storms = (uvw, list, jets) => {
 // night-side lightning in a cloud deck: a cell flashes for one frame in sixty or so, brighter at its centre
 const lightning = (uvw, cells, rate) => { const c = floor(uvw.mul(cells)), hv = hash(c.x.mul(7.13).add(c.y.mul(113.7)).add(floor(SH.time.mul(9)).mul(.731)));
   const on = step(one.sub(rate), hv), f = fract(uvw.mul(cells)).sub(.5), cen = smoothstep(.5, .05, length(f)); return on.mul(cen); };
+const CLOSE = uniform(1); // 1 on High and Ultra: worlds worked out afresh close to; 0 leaves the lighter presets as they were
 const planetMat = (atmo, o = {}) => {
   const GAS = !!o.gas, AIR = o.air ? 1 : 0, BUMP = o.bump ?? 1, RING = !!o.ring, AUR = o.aurora, MOONS = !!o.moons;
   const U = { map: texU(), night: texU(), m0: uniform(new THREE.Vector4(0, 0, 0, 1e-6)), m1: uniform(new THREE.Vector4(0, 0, 0, 1e-6)), m2: uniform(new THREE.Vector4(0, 0, 0, 1e-6)), m3: uniform(new THREE.Vector4(0, 0, 0, 1e-6)),
@@ -279,11 +280,11 @@ const planetMat = (atmo, o = {}) => {
     const uvw = uv().add(tx.mul(1.6).mul(wz).mul(vec2(n3(vP.mul(1400)).add(w2.mul(n3(vP.mul(2800).add(2)))), n3(vP.mul(1400).add(5)).add(w2.mul(n3(vP.mul(2800).add(7))))))).toVar();
     // right down close, where one texel of the painted map covers many pixels: bend the lookup at coarser scales too, then snap it
     // to whole texels with a thin blended edge. Every shore, forest edge and snow line breaks up into a ragged crisp one, not a blur
-    const tp = tx.x.mul(TAU).div(max(fw, 1e-7)).toVar(), near = GAS ? float(0) : smoothstep(1, 2.6, tp).toVar();
-    if (!GAS) {
+    const tp = tx.x.mul(TAU).div(max(fw, 1e-7)).toVar(), near = GAS ? float(0) : smoothstep(1, 2.6, tp).mul(CLOSE).toVar();
+    if (!GAS) If(near.greaterThan(.001), () => { // only where it shows: the rest of the time a world costs what it did
       const w1 = vec2(n3(vP.mul(420).add(11)), n3(vP.mul(420).add(23))).mul(1.5).add(vec2(n3(vP.mul(5600).add(3)), n3(vP.mul(5600).add(9))).mul(.34).mul(smoothstep(6, 20, tp)));
       const p = uvw.add(tx.mul(w1).mul(near)).div(tx).sub(.5).toVar(), c = floor(p), f = p.sub(c), e = clamp(float(1.4).div(tp), .06, .5);
-      uvw.assign(mix(uvw, c.add(smoothstep(float(.5).sub(e), float(.5).add(e), f)).add(.5).mul(tx), near)); }
+      uvw.assign(mix(uvw, c.add(smoothstep(float(.5).sub(e), float(.5).add(e), f)).add(.5).mul(tx), near)); });
     if (GAS) storms(uvw, o.storms, 1); // the giants' weather: bands sliding, storms turning
     const t = U.map.at(uvw).toVar(), base = t.rgb.toVar(), land = one.sub(t.a).toVar();
     // relief: from the painted elevation map when there is one, else from the colour map's own brightness
@@ -295,9 +296,9 @@ const planetMat = (atmo, o = {}) => {
     const N = normalize(N0.sub(rk.mul(BUMP * 1.5).mul(T.mul(hu.sub(h0)).add(B.mul(hv.sub(h0)))))).toVar();
     // fine detail below the map's own resolution: fades in only where a texel covers more than a few pixels
     let det = float(0);
-    for (let k = 0; k < (GAS ? 4 : 5); k++) { const f = 96 * Math.pow(4, k), a = one.sub(smoothstep(.07, .25, fw.mul(f)));
+    for (let k = 0; k < 4; k++) { const f = 96 * Math.pow(4, k), a = one.sub(smoothstep(.07, .25, fw.mul(f)));
       const q = GAS ? vP.mul(vec3(f, f * 5, f)) : vP.mul(f); det = det.add(n3(q.add(k * 7.31)).mul(a).mul(.5 / (1 + k * .6))); }
-    det = det.toVar();
+    det = det.toVar(); if (!GAS) If(near.greaterThan(.001), () => { const f = 96 * 256; det.addAssign(n3(vP.mul(f).add(29.24)).mul(one.sub(smoothstep(.07, .25, fw.mul(f)))).mul(.147).mul(CLOSE)); });
     base.mulAssign(one.add(det.mul(GAS ? .08 : .62).mul(land.mul(.75).add(.25))));
     base.assign(mix(base, vec3(dot(base, vec3(.3, .59, .11))), clamp(det, 0, 1).mul(.25).mul(land))); // the fine ground is rougher and greyer
     if (!GAS && BUMP) {
@@ -339,7 +340,7 @@ const planetMat = (atmo, o = {}) => {
     const H = normalize(L.add(V));
     if (GAS) col.addAssign(vec3(1, .93, .8).mul(pow(max(dot(N, H), 0), 420)).mul(t.a).mul(smoothstep(0, .15, nl0)).mul(.7).mul(sh));
     else { // the Sun on the sea: a small bright heart in a long scatter of glitter, each facet of the swell catching it or not, and never a white ball
-      const wv = vec2(0).toVar(); for (const [f, a] of [[240, .8], [900, .8], [3600, 1], [13000, 1]]) wv.addAssign(vec2(n3(vP.mul(f).add(4)), n3(vP.mul(f).add(31))).mul(one.sub(smoothstep(.2, .6, fw.mul(f)))).mul(a));
+      const wv = vec2(0).toVar(); If(t.a.mul(CLOSE).greaterThan(.01).and(fw.mul(240).lessThan(.6)), () => { for (const [f, a] of [[240, .8], [900, .8], [3600, 1], [13000, 1]]) wv.addAssign(vec2(n3(vP.mul(f).add(4)), n3(vP.mul(f).add(31))).mul(one.sub(smoothstep(.2, .6, fw.mul(f)))).mul(a)); });
       const Nw = normalize(N0.add(T.mul(wv.x).add(B.mul(wv.y)).mul(.16))), nh0 = max(dot(N0, H), 0), sea = t.a.mul(smoothstep(0, .15, nl0)).mul(sh).toVar();
       col.addAssign(vec3(1, .93, .8).mul(pow(max(dot(Nw, H), 0), 520).mul(.62).add(pow(nh0, 90).mul(.07))).mul(sea));
       col.mulAssign(one.add(wv.x.mul(.1).mul(t.a))); } // and the swell itself, just seen
@@ -385,12 +386,14 @@ const cloudMat = (o = {}) => { // the cloud deck, its edges broken into wisps an
     const N = normalize(vN), L = normalize(U.sunPos.sub(positionWorld)), V = normalize(cameraPosition.sub(positionWorld)), nl = dot(N, L).toVar(), c = U.map.at(uvw).toVar();
     const vP = positionGeometry.toVar(), fw = length(fwidth(vP)).toVar();
     let d = float(0), s = float(0);
-    for (let k = 0; k < 6; k++) { const f = 60 * Math.pow(3, k), a = one.sub(smoothstep(.06, .22, fw.mul(f))).div(1 + k).toVar();
+    for (let k = 0; k < 4; k++) { const f = 60 * Math.pow(3, k), a = one.sub(smoothstep(.06, .22, fw.mul(f))).div(1 + k).toVar();
       d = d.add(n3(vP.mul(vec3(f, f * 1.6, f)).add(k * 3.7)).mul(a)); s = s.add(a); }
+    const near = one.sub(smoothstep(.1, .6, fw.mul(230))).mul(CLOSE).toVar(); d = d.toVar(); s = s.toVar();
+    If(near.mul(c.a).greaterThan(.004), () => { for (let k = 4; k < 6; k++) { const f = 60 * Math.pow(3, k), a = one.sub(smoothstep(.06, .22, fw.mul(f))).div(1 + k).toVar(); d.addAssign(n3(vP.mul(vec3(f, f * 1.6, f)).add(k * 3.7)).mul(a)); s.addAssign(a); } });
     const dd = d.div(max(s, 1)).toVar(); // where s is 0 so is d: the deck keeps its painted edge
     const al = clamp(c.a.add(dd.mul(.5).mul(one.sub(abs(c.a.mul(2).sub(1))))).add(dd.mul(.06)), 0, 1).toVar();
     // close to, the painted deck is only a density: billows decide where there is cloud and where clear air, with thick white tops
-    const near = one.sub(smoothstep(.1, .6, fw.mul(230))).toVar(), full = d.mul(.42).toVar(), bil = smoothstep(.3, .8, c.a.mul(1.15).add(full.mul(.62)).add(.04)).mul(smoothstep(.02, .16, c.a));
+    const full = d.mul(.42).toVar(), bil = smoothstep(.3, .8, c.a.mul(1.15).add(full.mul(.62)).add(.04)).mul(smoothstep(.02, .16, c.a));
     al.assign(mix(al, bil, near.mul(.9)));
     const shade = dd.mul(.22).add(.8).add(full.mul(.3).mul(near));
     const mu = max(dot(N, V), 0), fr = pow(one.sub(mu), 3);
@@ -503,7 +506,7 @@ const orbitMat = (col, op) => {
   const frag = Fn(() => { const t = abs(vT), core = one.sub(smoothstep(.1, .3, t)), halo = pow(one.sub(t), 2).mul(.1); return vec4(U.col.mul(U.op).mul(vA).mul(core.add(halo)), 1); })();
   const m = mkMat(frag, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }); m.vertexNode = vtx; m.uniforms = U; return m;
 };
-return { planetMat, cloudMat, sunMat, atmoMat, ringMat, bgMat, batchMat, orbitMat, dustMat, SH };
+return { CLOSE, planetMat, cloudMat, sunMat, atmoMat, ringMat, bgMat, batchMat, orbitMat, dustMat, SH };
 })();
 
 // ---------------------------------------------------------------- sprite batches: one draw call each
@@ -1194,6 +1197,7 @@ function sceneFrame() {
   camera.aspect = S.W / S.H; camera.fov = FOV; camera.near = d * .04; camera.far = S.conn ? Math.max(d * 30, 4e5) : d * 30; camera.position.set(...camOffset(d)); // at the helm the camera is close in, and the world behind the battle still shows
   camera.lookAt(0, 0, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   NEAR.on = !!S.conn; if (S.conn) { const o = camOffset(d), h = hyp(o[0], o[2]) || 1; NEAR.x = c.x + o[0]; NEAR.y = c.y + o[2]; NEAR.ux = -o[0] / h; NEAR.uy = -o[2] / h; }
+  CLOSE.value = BL.fine() ? 1 : 0;
   bgMesh.material.uniforms.nk.value = (S.gx ? S.gx.sky : 1) * (S.conn ? .22 : 1); // and the sky is black, so the ships and their drives are the light
   // sky parallax, as before
   const u = bgMesh.material.uniforms; u.res.value.set(S.W, S.H); SH.res.value.set(S.W, S.H); SH.time.value = performance.now() / 1000;
