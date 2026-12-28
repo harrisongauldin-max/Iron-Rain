@@ -34,7 +34,7 @@ import * as SNS from './sensors.js';
 import * as CQ from './conquest.js';
 import * as QS from './quests.js';
 import { music, sfx } from './audio.js';
-import { projectTo } from './cam.js';
+import { projectTo, setView, calmEl, ELEV, ELEV0, AZ } from './cam.js';
 const FF_X = 12;
 
 const $ = id => document.getElementById(id);
@@ -109,13 +109,13 @@ const strength = t => S.ships.reduce((a, s) => a + (s.team === t && !s.dead && !
 // called every frame while a campaign battle runs
 export function battleTick(dt) {
   if (!B) return;
-  if (B.deploy && !S.paused) { B.deploy = false; OPS.begin(); updBar(); frameFleets(); }
+  if (B.deploy && !S.paused) { B.deploy = false; OPS.begin(); updBar(); viewSide(); viewMode(); frameFleets(); }
   if (!B.deploy && B.camAuto && (B.camT = (B.camT || 0) - dt) <= 0) { B.camT = .5; keepFleetsInView(); }
   music(B.endT != null ? .2 : TC.T.contact ? 1 : .35);
   if (S.selection.length && S.selection.some(s => s.ally)) { const a = S.selection.find(s => s.ally); S.selection = S.selection.filter(s => !s.ally); if (!S.selection.length) S.inspect = a; } /* allied hulls take no orders from us */
   if ((B.cardT = (B.cardT || 0) - dt) <= 0) { B.cardT = .2; abilUI(); } /* the order card follows the selection, paused or not */
   TC.pipFrame(dt); TC.camFrame();
-  document.body.classList.toggle('bdep', !!B.deploy);
+  viewMode(); document.body.classList.toggle('bdep', !!B.deploy);
   document.body.classList.toggle('bcalm', !B.deploy && !B.cmdOpen && !S.inspect && !S.selection.some(s => s.team === 0) && !S.tmode && !S.nmode);
   if (S.paused) return; TC.tick(dt, false); B.t += dt * S.speed;
   if (!B.dlogT || S.time - B.dlogT >= 1) { B.dlogT = S.time; const tot = t => Object.values(TC.T.dmg[t] || {}).reduce((a, e) => a + e.sh + e.hull, 0); (B.dlog || (B.dlog = [])).push([S.time, tot(0), tot(1)]); }
@@ -532,18 +532,24 @@ const CAM_BOX = [.1, .14, .9, .8];   // left, top, right, bottom, as fractions o
 const camP = {};
 function fleetCentres() { const out = []; for (const t of [0, 1]) { const L = mobile(t).filter(s => !s.offField && !s.def.fighter && !s.def.shell); if (L.length) out.push(centroid(L)); } return out; }
 function inBox(P) { for (const c of P) { projectTo(camP, c.x, c.y); if (!camP.ok || camP.x < S.W * CAM_BOX[0] || camP.x > S.W * CAM_BOX[2] || camP.y < S.H * CAM_BOX[1] || camP.y > S.H * CAM_BOX[3]) return false; } return true; }
+// the calm fleet view (cam.js calmEl) from Begin on, unless the player keeps the high map (Graphics, or V while it is held up).
+// It looks from our side towards theirs, and that bearing holds for the battle: a view that turned by itself would lose the player
+function viewMode() { const v = (S.gx && S.gx.view) || 'low'; S.calm = !B.deploy && v !== 'high' && !TC.T.tac; S.calmAz = v === 'low' ? B.viewAz || 0 : 0; document.body.classList.toggle('calm', S.calm); }
+function viewSide() { const P = fleetCentres(); const b = bodyOf(B.bw), t = P[1] || (b && b.r ? b : null); if (P[0] && t && mobile(0).length) B.viewAz = Math.atan2(t.y - P[0].y, t.x - P[0].x) + Math.PI / 2; }
+// frames are worked out for the tilt the view will have at that zoom, not the one it is easing from
+function framed(P) { const e = ELEV, a = AZ; setView(S.calm ? calmEl(S.cam.z) : ELEV0, S.calm ? S.calmAz : 0); const r = inBox(P); setView(e, a); return r; }
 export function frameFleets() {
   const P = fleetCentres(); if (!P.length) return;
   let x = 0, y = 0; for (const c of P) { x += c.x; y += c.y; } x /= P.length; y /= P.length;
   const d = P.length > 1 ? Math.hypot(P[0].x - P[1].x, P[0].y - P[1].y) : 0;
   S.follow = null; S.cam.x = x; S.cam.y = y; S.cam.z = Math.max(.0006, Math.min(.06, Math.min(S.W, S.H) / (d * 1.2 + 6000)));
-  for (let i = 0; i < 24 && !inBox(P); i++) S.cam.z *= .85;
+  for (let i = 0; i < 24 && !framed(P); i++) S.cam.z *= .85;
   B.camAuto = true; B.camSet = { x: S.cam.x, y: S.cam.y, z: S.cam.z };
 }
 function keepFleetsInView() {
   const c = S.cam, k = B.camSet;
   if (S.follow || TC.T.contact || !k || Math.abs(c.x - k.x) > 1 || Math.abs(c.y - k.y) > 1 || Math.abs(c.z / k.z - 1) > 1e-3) { B.camAuto = false; return; } /* the player has the camera now */
-  if (!inBox(fleetCentres())) frameFleets();
+  if (!framed(fleetCentres())) frameFleets();
 }
 function holdOff(r) { for (const x of r.ships) x.offField = true; const set = new Set(r.ships); S.ships = S.ships.filter(s => !set.has(s)); S.selection = S.selection.filter(s => !set.has(s)); B.res.push(r); }
 function arrive(r) {

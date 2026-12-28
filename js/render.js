@@ -97,9 +97,18 @@ export const WINGS = []; let WF = 0; // wing icons drawn this frame, in screen p
 const MISSILE_X = 150; // missiles drawn this many times their real size
 const HAND0 = 3.5, HAND1 = 14; // icon to hull hand-off, in pixels of hull half-length
 const vrTrue = s => s.def.vr0 && !s.def.static ? s.def.vr0 * (S.hullX || HULL_REF) / HULL_REF : s.r;
+// how large a hull may be drawn before it runs into her neighbours': each pair shares the gap between them by size. Eased, so
+// a hull does not jump when a ship passes close
+let ROOM_T = 0;
+function hullRoom() {
+  const now = performance.now(), dt = now - ROOM_T; if (dt < 100) return; ROOM_T = now; const k = Math.min(1, dt / 600);
+  const L = S.ships.filter(s => !s.dead && !s.docked && !s.def.static && !s.def.fighter && !s.def.shell && s.def.vr0);
+  for (const s of L) { let m = 4000; const a = Math.pow(s.def.vr0, .38); for (const o of L) if (o !== s) { const dx = o.x - s.x, dy = o.y - s.y; if (dx > 4000 || dx < -4000 || dy > 4000 || dy < -4000) continue; m = Math.min(m, Math.sqrt(dx * dx + dy * dy) * 1.5 * a / (a + Math.pow(o.def.vr0, .38))); }
+    s._room = s._room ? s._room + (m - s._room) * k : m; }
+}
 // the calm fleet view keeps a warship a ship at fleet distance: her hull never shrinks below a size you can read, in step with her class
 const vrOf = s => { const v = vrTrue(s); if (!S.calm || S.mode !== 'battle' || inPip || S.conn || s.def.static || s.def.fighter || s.def.shell || !s.def.vr0) return v;
-  const z = S.cam.z, k = clamp((z - .02) / .04, 0, 1); return k ? Math.max(v, Math.min(v * 24, 54 * Math.pow(s.def.vr0 / DEFS.dread.vr0, .38) / z) * k) : v; };
+  const z = S.cam.z, k = clamp((z - .012) / .012, 0, 1); return k ? Math.max(v, Math.min(v * 24, s._room || 1e9, 54 * Math.min(1, Math.pow(z / .09, .55)) * Math.pow(s.def.vr0 / DEFS.dread.vr0, .38) / z) * k) : v; };
 const R0 = type => DEFS[type].r0 ?? DEFS[type].r; // a hull's detailing follows its class, not its hit circle
 const hullK = type => { const K = clamp(R0(type) * 2.4, 30, 400); return [K, Math.ceil(K * 2.9) + 8]; };
 // the deck plating: the old top-down art, now laid over the top face of an extruded hull. A second canvas holds
@@ -1288,6 +1297,7 @@ function sceneFrame() {
   // the strategic map: fleets in orbit, their hulls circling the world (stratview fills S.parade)
   paradeDraw(null);
   // ships
+  if (S.calm && S.mode === 'battle' && !inPip) hullRoom();
   const seen = new Set(), icons = [];
   for (const s of S.ships) {
     if (s.dead) continue;
@@ -2027,7 +2037,7 @@ function drawOverlay(z, px, icons) {
     label('×' + c.members.length, c.x + sz * 1.6 + 6, c.y - 7, sel ? 0x3ddc84 : 0xefe6d2, false, 'skip');
     if (sel) g.circle(c.x, c.y, sz * 1.8 + 3).stroke({ width: 1.2, color: 0x3ddc84, alpha: .8 });
   }
-  if (z < .08) { // battles at a distance: a pulsing crossed-swords ring wherever ships took fire in the last three seconds
+  if (z < (S.calm && S.mode === 'battle' ? .015 : .08)) { // battles at a distance: a pulsing crossed-swords ring wherever ships took fire in the last three seconds
     const fights = new Map(), C2 = 60 / z;
     for (const s of S.ships) { if (s.dead || s.def.fighter || S.time - (s.lastHit ?? -99) > 3 || (s.team !== 0 && !s.seen)) continue; const k = Math.floor(s.x / C2) + ':' + Math.floor(s.y / C2); const f = fights.get(k) || { n: 0, x: 0, y: 0 }; f.n++; f.x += s.x; f.y += s.y; fights.set(k, f); }
     g.screen(); for (const f of fights.values()) { projectTo(Q, f.x / f.n, f.y / f.n); if (!Q.ok) continue; g.circle(Q.x, Q.y, 14 + 3 * pulse).stroke({ width: 2, color: 0xff4b3e, alpha: .4 + .5 * pulse }); label('⚔', Q.x, Q.y - 7, 0xff6a5a, false, 'skip'); }

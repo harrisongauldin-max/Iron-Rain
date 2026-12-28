@@ -5,7 +5,7 @@ import { clamp, hyp } from './util.js';
 import { enqueue, nukesOf } from './sim.js';
 import { command, nukeCommand, pickAt, toggleHangars, formGroup, setFormation, setStance, cycle, selGroup , launchAt } from './commands.js';
 import { FORMATIONS, STANCES } from './sim.js';
-import { toWorld, project, footprint, setView, viewIsDefault, ELEV, ELEV0, AZ, composeOpening } from './cam.js';
+import { toWorld, project, footprint, setView, viewIsDefault, calmEl, ELEV, ELEV0, AZ, composeOpening } from './cam.js';
 import { WINGS } from './render.js';
 import { toast, togglePause, showHelp, forceUI, $, builder, toggleCmdPanel, worldJump, lastAlert, toggleLog, OPTS, saveOpts } from './ui.js';
 import { WORLDS } from './solar.js';
@@ -229,12 +229,10 @@ export function initInput(cv, mm) {
   });
   mm.addEventListener('mousemove', e => { if (mmDrag) { const [x, y] = mmWorld(e); S.cam.x = x; S.cam.y = y; } });
 }
-// the calm fleet view: the camera stands behind our line and low, lower the closer it is, and rises to a map as it pulls back
-const calmEl = z => { const t = clamp((Math.log(z) - Math.log(.012)) / (Math.log(.22) - Math.log(.012)), 0, 1), k = t * t * (3 - 2 * t); return (52 - 33 * k) * Math.PI / 180; };
 export function camUpdate(dt) {
   SV.tick(); // the salvo forecasts, a slice a frame
   if (S.conn) { S.conn.cam(dt); if (S.conn) return; } // a ship is flown by hand: the camera is hers (helm.js)
-  const sp = 900 / S.cam.z * dt, c = S.cam, M = S.mouse;
+  const sp = 900 / S.cam.z * dt, c = S.cam, M = S.mouse, x0 = c.x, y0 = c.y;
   // the follow camera rides with its ship (and on with her wreck); the view eases down to it and back up after
   if (S.follow) {
     const f = S.follow; if (f.dead || f.offField) { const w = S.wrecks.find(o => o.id === f.id) || S.hulks.find(o => o.id === f.id && !o.dead); if (w) S.followW = w; else endFollow(); }
@@ -248,5 +246,6 @@ export function camUpdate(dt) {
     if (keys.ArrowLeft || keys.a) c.x -= sp; if (keys.ArrowRight || keys.d) c.x += sp; if (keys.ArrowUp || keys.w) c.y -= sp; if (keys.ArrowDown || keys.s) c.y += sp;
     if ((M.inCanvas || M.edgeOk) && !M.out && !M.down && !M.mid && document.hasFocus()) { const m = 6; if (M.x < m) c.x -= sp; if (M.x > S.W - m) c.x += sp; if (M.y < m) c.y -= sp; if (M.y > S.H - m) c.y += sp; }
   }
+  if (AZ) { const dx = c.x - x0, dy = c.y - y0, ca = Math.cos(AZ), sa = Math.sin(AZ); c.x = x0 + dx * ca - dy * sa; c.y = y0 + dx * sa + dy * ca; } // up is up the screen, whichever way the view faces
   c.x = clamp(c.x, -WORLD, WORLD); c.y = clamp(c.y, -WORLD, WORLD);
 }

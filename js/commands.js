@@ -12,7 +12,7 @@ export function pickAt(wx, wy, filter) {
     if (s.dead || s.docked) continue;
     if (filter === 'hostile' ? s.team === 0 : (filter != null && s.team !== filter)) continue;
     if (s.team !== 0 && !s.seen) continue;
-    const d = hyp(s.x - wx, s.y - wy); const R = Math.max(s.r + 6, 10 / S.cam.z); if (d < R && d < bd) { bd = d; best = s; }
+    const d = hyp(s.x - wx, s.y - wy); const R = Math.max(s.r + 6, (S.calm && S.mode === 'battle' && !s.def.fighter && !s.def.shell ? 18 : 10) / S.cam.z); if (d < R && d < bd) { bd = d; best = s; }
   }
   return best;
 }

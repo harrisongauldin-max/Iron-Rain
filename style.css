@@ -1487,7 +1487,7 @@ body.strat:has(#sfeed.open) #srail{display:none}
 body.battle:not(.bcalm):not(.bdep) #bcmd .bfold{display:inline-flex}
 #bcmd .bfold{position:absolute;right:10px;top:-21px;padding:2px 10px 1px!important;font-size:9.5px!important;border-bottom:0;background:linear-gradient(180deg,rgba(26,14,14,.96),rgba(12,10,12,.96))}
 body.bcalm #bcmd .bunfold{display:inline-flex;border-color:rgba(232,200,126,.45);color:var(--gold-hi)}
-body.bcalm #bcmd .bcrow:not(:last-child),body.bcalm #bcmd #bhelm{display:none}
+body.bcalm #bcmd .bcrow:has(~.bcrow),body.bcalm #bcmd #bhelm{display:none}
 body.battle.bcalm #selp{display:none}
 /* comms as a two-line ticker */
 body.battle #log:not(.open) .lg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1710,6 +1710,6 @@ body.conn #conn .cpan{gap:12px;padding:7px 14px;background:rgba(6,7,11,.6);borde
 
 /* the calm fleet view: the field first, the instruments at the edges and faint until the mouse goes to them */
 body.battle.calm #top{background:none;border-color:transparent}
-body.battle.calm #top>*:not(#bban),body.battle.calm #bbar{opacity:.35;transition:opacity .2s}body.battle.calm #top:hover>*,body.battle.calm #bbar:hover{opacity:1}
+body.battle.calm #top>*:not(#bban),body.battle.calm #bbar{opacity:.5;transition:opacity .2s}body.battle.calm #top:hover>*,body.battle.calm #bbar:hover{opacity:1}
 body.battle.calm :is(#log,#grpp,#mini){background:none;border-color:transparent;box-shadow:none;opacity:.55;transition:opacity .2s}body.battle.calm :is(#log,#grpp,#mini):hover{opacity:1;background:rgba(6,8,12,.85)}
 body.battle.calm #mini{width:150px;height:150px}

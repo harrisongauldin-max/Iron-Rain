@@ -19,6 +19,10 @@ export function setView(elev, az = 0) {
 }
 // the lens: projectTo, toWorld and the renderer's camera all read TANH, so they agree whatever the field of view
 export function setFov(deg) { FOV = Math.min(90, Math.max(3, deg)); TANH = Math.tan(FOV * Math.PI / 360); }
+// The fleet view in battle: the tilt goes with the zoom. Close in it is low, so the fleet is seen across the field with
+// the world behind it; pulled far back it rises to a map. It stays above the lens's half-angle, so every point of the
+// screen is still a point on the plane and an order given anywhere lands where it was clicked.
+export const calmEl = z => { const t = Math.min(1, Math.max(0, (Math.log(z) - Math.log(.007)) / (Math.log(.09) - Math.log(.007)))), k = t * t * (3 - 2 * t); return (54 - 32.5 * k) * Math.PI / 180; };
 export const viewIsDefault = () => Math.abs(ELEV - ELEV0) < 1e-4 && Math.abs(AZ) < 1e-4;
 
 export const camDist = (z = S.cam.z) => S.H / (2 * TANH * z);
