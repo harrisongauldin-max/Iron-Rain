@@ -35,6 +35,7 @@ async def one(p, approach):
         await pg.evaluate("()=>document.querySelector('#smodal [data-m=fight]').click()")
         if not parley: break
         await pg.wait_for_timeout(2500)
+    await pg.wait_for_function("()=>document.querySelector('[data-ba=begin]')", timeout=90000) # a slow machine is still loading the battle after a fixed wait, and the click on Begin would go nowhere
     await pg.wait_for_timeout(6000)
     if approach: await pg.evaluate(f"()=>{{const e=document.querySelector('[data-ap={approach}]'); e&&!e.disabled&&e.click()}}"); await pg.wait_for_timeout(500)
     # the player pans away during deployment: Begin must still open on the fleets
