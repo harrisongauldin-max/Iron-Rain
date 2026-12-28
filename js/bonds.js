@@ -233,7 +233,7 @@ const CARDS = {
       { label: 'Name the first', tip: 'The first named: +40 experience and loyalty +6 · the other: loyalty −4 and their bond −15', fx: (f, t) => credit(t, 0) },
       { label: 'Name the second', tip: 'The second named: +40 experience and loyalty +6 · the other: loyalty −4 and their bond −15', fx: (f, t) => credit(t, 1) },
       { label: 'They won it together', tip: 'Their bond +8 · neither is quite content: loyalty −1 each', fx: (f, t) => { if (!ok2(t)) return; const [a, b] = pair(t); add(a, b, 8, `Shared the honours of ${t.nm}`); CM.grieve(a, 'Had to share the honours', -1); CM.grieve(b, 'Had to share the honours', -1); } } ] },
-  chains: { title: 'Bring them home', kind: 'fall', cd: 14, ai: 1,
+  bringhome: { title: 'Bring them home', kind: 'fall', cd: 14, ai: 1,
     when: f => { for (const c of C().cmdrs) { if (c.owner !== f || c.state !== 'captured' || !c.captor || c.captor === 'neu' || RU.isRoyal(c)) continue; const x = bondsOf(c).find(o => o.v >= 40 && fit4(o.c)); if (x) return { a: x.c.id, b: c.id }; } return null; },
     text: (f, t) => { const [a, b] = pair(t), R = P.ransomOf(b); return `${a.name} comes to you without being sent for. ${b.name} is in a cell on the word of ${K.BLOC_NAME[b.captor] || 'the enemy'}, and ${a.name} has not slept well since. The price is known: ${R.he.toLocaleString()} He-3 and ${R.inf} influence, if they will take it.`; },
     choices: [
@@ -251,7 +251,7 @@ export function label(ev, i, c) {
 // the two officers a card is about
 export const facesOf = ev => CARDS[ev.k] && ev.t ? pair(ev.t).filter(Boolean) : [];
 // a card that waited while one of its officers died or changed sides is dropped
-export const stale = ev => !!CARDS[ev.k] && !(ev.t && ok2(ev.t) && (ev.k !== 'chains' || byId(ev.t.b).state === 'captured'));
+export const stale = ev => !!CARDS[ev.k] && !(ev.t && ok2(ev.t) && (ev.k !== 'bringhome' || byId(ev.t.b).state === 'captured'));
 
 // ---------------------------------------------------------------- in a battle fought on the map
 // base morale each side brings (battle.js, after morale.js setup): a point for each per cent, with the reasons

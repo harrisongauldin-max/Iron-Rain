@@ -55,10 +55,11 @@ async def main():
         check(abs(r['v'][0] - 1.06) < 1e-6 and r['v'][1] == 1 and r['late'] == 1, f"vengeance: against the killer only, for ten weeks: {r}")
         check(r['saved'], 'bonds are in the save')
 
-        r = await pg.evaluate("async()=>{" + PRE + """const out=[]; for (const f of ['rep','soc']) for (const k of ['feud','credit','chains']) { const E=ST.EVENTS[k]; for (let i=0;i<E.choices.length;i++) { const a=CM.makeCmdr(f,{rank:1}), b=CM.makeCmdr(f,{rank:1}); BD.add(a,b,k==='chains'?50:-50,'test',true); if (k==='chains') { b.state='captured'; b.captor=f==='rep'?'soc':'rep'; b.chainW=1; } C.fac[f].res.inf=500; C.fac[f].res.he=9000;
+        r = await pg.evaluate("async()=>{" + PRE + """const out=[]; for (const f of ['rep','soc']) for (const k of ['feud','credit','bringhome']) { const E=ST.EVENTS[k]; for (let i=0;i<E.choices.length;i++) { const a=CM.makeCmdr(f,{rank:1}), b=CM.makeCmdr(f,{rank:1}); BD.add(a,b,k==='bringhome'?50:-50,'test',true); if (k==='bringhome') { b.state='captured'; b.captor=f==='rep'?'soc':'rep'; b.chainW=1; } C.fac[f].res.inf=500; C.fac[f].res.he=9000;
             const t={a:a.id,b:b.id,nm:'Venus'}, tx=E.text(f,t), v0=BD.bondOf(a,b), L=BD.label({k,f,t},i,E.choices[i]); ST.choose({k,f,t},i); out.push({k,f,i,ok:tx.includes(a.name)&&tx.includes(b.name)&&!/undefined|the first|the second/.test(tx+L.label+L.tip), dv:BD.bondOf(a,b)-v0, g:(a.griev||[]).length+(b.griev||[]).length, st:b.state+a.state}); } }
-          const a=CM.makeCmdr('rep',{rank:1}), b=CM.makeCmdr('rep',{rank:1}); b.state='dead'; return {out, stale:BD.stale({k:'feud',f:'rep',t:{a:a.id,b:b.id}}), other:BD.stale({k:'famine',f:'rep',t:'mars'})};}""")
+          const a=CM.makeCmdr('rep',{rank:1}), b=CM.makeCmdr('rep',{rank:1}); b.state='dead'; return {out, own:ST.EVENTS.chains.title, stale:BD.stale({k:'feud',f:'rep',t:{a:a.id,b:b.id}}), other:BD.stale({k:'famine',f:'rep',t:'mars'})};}""")
         check(all(x['ok'] and (x['dv'] or x['g'] or 'dead' in x['st']) for x in r['out']), f"every choice of every card does something: {[(x['k'], x['i'], round(x['dv']), x['g']) for x in r['out']]}")
+        check(r['own'] == 'A Prisoner of War', 'the story cards keep their own names')
         check(r['stale'] and not r['other'], 'a card about a dead officer is dropped, other cards are not')
         await pg.close()
 
