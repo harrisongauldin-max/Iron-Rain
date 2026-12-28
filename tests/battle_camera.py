@@ -40,7 +40,10 @@ async def one(p, approach):
     if approach: await pg.evaluate(f"()=>{{const e=document.querySelector('[data-ap={approach}]'); e&&!e.disabled&&e.click()}}"); await pg.wait_for_timeout(500)
     # the player pans away during deployment: Begin must still open on the fleets
     await pg.evaluate("()=>{const S=window.__IR.S; S.cam.x+=400000; S.cam.y-=250000;}")
-    await pg.evaluate("()=>{const e=document.querySelector('[data-ba=begin]'); e&&e.click()}"); await pg.wait_for_timeout(1500)
+    await pg.evaluate("()=>{const e=document.querySelector('[data-ba=begin]'); e&&e.click()}")
+    try: await pg.wait_for_function("()=>{const S=window.__IR.S; return !(S.follow&&S.follow.shot) && S.cam.z<.1}", timeout=25000) # on a slow machine the next frame, and with it the way out of the opening shot, can be seconds off; if it never comes the view below fails
+    except Exception: pass
+    await pg.wait_for_timeout(1500)
     v0 = await pg.evaluate(VIEW)
     # close for a while at the closing speed, the way a player who gives the Advance order would
     await pg.evaluate("""async()=>{const S=window.__IR.S, sim=await import('./js/sim.js'), bt=await import('./js/battle.js'), T=await import('./js/tactics.js');
