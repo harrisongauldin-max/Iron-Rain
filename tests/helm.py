@@ -31,7 +31,7 @@ async def fight(pg):
     await pg.evaluate("()=>document.querySelector('[data-ba=begin]').click()"); await pg.wait_for_timeout(1500)
 
 # the sim is stepped by hand, with the page's own clock paused, so the checks don't depend on the machine's speed
-STEP = "async n=>{const S=window.__IR.S, sim=await import('./js/sim.js'), I=await import('./js/input.js'); for(let i=0;i<n;i++){ const s=window.__SHIP; /* the fight round her is random: she is kept whole and awake */ { s.emp=0; s.hp=s.def.hp; s.crew=s.def.crew; s.broken=false; for(const o of S.ships) if(o.def.boarder&&o.team===1) o.dead=true; } sim.update(1/60); if(S.conn) S.conn.cam(1/60); } }"
+STEP = "async n=>{const S=window.__IR.S, sim=await import('./js/sim.js'), I=await import('./js/input.js'); for(let i=0;i<n;i++){ const s=window.__SHIP; /* the fight round her is random: she is kept whole and awake */ { s.emp=0; s.hp=s.def.hp; s.crew=s.def.crew; s.broken=false; if(s.sub) for(const k of ['eng','bridge']) s.sub[k]=Math.max(s.sub[k],window.__SUB[k]); for(const o of S.ships) if(o.def.boarder&&o.team===1) o.dead=true; } sim.update(1/60); if(S.conn) S.conn.cam(1/60); } }"
 LOOK = "()=>{const S=window.__IR.S,c=S.conn,s=window.__SHIP; return {conn:!!c,thr:c&&c.thr,v:Math.hypot(s.vx,s.vy),a:s.a,want:c&&c.want,t:c&&c.t&&c.t.def.name,shots:S.shots.filter(o=>o.owner===s&&!o.D.pd).length,z:S.cam.z}}"
 
 async def main():
@@ -45,7 +45,7 @@ async def main():
         await pg.evaluate("""async()=>{const S=window.__IR.S, T=await import('./js/tactics.js'); T.ffStop(); S.speed=0;
           const own=S.ships.filter(s=>s.team===0&&!s.dead&&!s.ally&&!s.def.static&&!s.def.fighter&&!s.def.shell&&!s.def.broadside&&s.weapons.some(w=>w.def.kind==='slug')).sort((a,b)=>b.r-a.r), s=own[0];
           const e=S.ships.filter(o=>o.team===1&&!o.dead&&!o.def.static&&!o.def.fighter).sort((a,b)=>b.r-a.r)[0];
-          s.x=e.x-3000; s.y=e.y+600; s.vx=s.vy=0; s.a=Math.atan2(e.y-s.y,e.x-s.x); s.hp=s.def.hp; s.emp=0; window.__SHIP=s; window.__FOE=e; S.selection=[s]; }""")
+          s.x=e.x-3000; s.y=e.y+600; s.vx=s.vy=0; s.a=Math.atan2(e.y-s.y,e.x-s.x); s.hp=s.def.hp; s.emp=0; window.__SHIP=s; window.__SUB={...s.sub}; window.__FOE=e; S.selection=[s]; }""")
         await pg.mouse.move(800, 450); await pg.keyboard.press('z'); await pg.wait_for_timeout(600)
         r = await pg.evaluate(LOOK); ok(r['conn'], 'Z takes the helm', r)
         if not r['conn']: print(errs); sys.exit(1)

@@ -1654,3 +1654,9 @@ body:not(.conn) #conn{display:none}
 #conn .cst span{margin-right:14px;color:var(--dim)}#conn .cst b{color:var(--ivory);font-weight:500}#conn .cst div{margin-top:8px;color:var(--gold)}
 #conn .ckeys{display:grid;grid-template-columns:repeat(2,auto);gap:2px 16px;align-content:center;color:var(--dim);font-size:11px}
 #conn .ckeys kbd{display:inline-block;min-width:38px;color:var(--ivory);font:11px ui-monospace,Consolas,monospace}
+body.conn:not(.connall) :is(#top,#bban,#bbar,#mini,#bdeck,#bfeed,#babhint){display:none!important}
+body.conn:not(.connall) #conn .cwarn{top:40px}
+body.conn #conn .cpan{gap:12px;padding:7px 14px;background:rgba(6,7,11,.6);border-top-width:1px}
+#conn .cthr{min-height:44px}#conn .cn{margin-bottom:3px}#conn .cst div{margin-top:4px}
+#conn .ckeys{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);grid-template-columns:repeat(6,auto);white-space:nowrap;background:rgba(6,7,11,.6);padding:6px 12px}
+#conn.keys .ckeys,body.connall #conn .ckeys{display:grid}

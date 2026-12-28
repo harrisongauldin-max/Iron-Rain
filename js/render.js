@@ -12,6 +12,7 @@ import { HAS_3D, buildHull, hullTextures, paintOf, buildStation, missileGeoOf, m
 import { mergeGeometries } from '../vendor/three/utils/BufferGeometryUtils.js';
 import { buildSlip, ganymedeDocks, venusDocks, phobosTraffic } from './yards.js';
 import { S } from './state.js';
+import * as BL from './battlelook.js';
 import { SHAPES, BODIES, ICON_SCALE, DEFS, fshape, HULL_REF, M_TO_UNITS, FACTIONS, NEUTRAL_C } from './data.js';
 import { C as CAMP, BLOCS } from './camp.js';
 import { TAU, PI, rand, clamp, hyp, hex, angDiff } from './util.js';
@@ -610,12 +611,13 @@ export async function initRender() {
   // the Belt (2.1–3.45 AU) and the Kuiper belt (30–50 AU) as dust sheets
   for (const [r0, r1, col] of [[2.1 * AU, 3.45 * AU, 0xc8b49a], [30 * AU, 50 * AU, 0x9ab0d0]]) { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 256, 1), dustMat(r0, r1, col)); m.rotation.x = -PI / 2; m.renderOrder = -50; m.frustumCulled = false; m.visible = false; scene.add(m); dustM.push(m); }
   // light: the Sun lights the worlds in their own shaders; hulls get a key light from above, the Sun from the side and a cool fill
-  scene.add(new THREE.AmbientLight(0x7a84a0, .42));
+  const amb = new THREE.AmbientLight(0x7a84a0, .42); scene.add(amb);
   scene.userData.hemi = new THREE.HemisphereLight(0xfff0dc, 0x000000, 0); scene.add(scene.userData.hemi); // the nearest world's light on the hulls, set each frame
   const key = new THREE.DirectionalLight(0xfff2e0, 2.5); key.position.set(-.35, 1, -.45); scene.add(key); scene.add(key.target);
   const fill = new THREE.DirectionalLight(0x5a7cc0, .4); fill.position.set(.5, .4, .8); scene.add(fill); scene.add(fill.target);
   const rim = new THREE.DirectionalLight(0x9fc4ff, 1.5); rim.position.set(.6, -.25, -.9); scene.add(rim); scene.add(rim.target); // a cold edge light from below and behind: hulls separate from the dark
   scene.userData.sun = new THREE.PointLight(0xffe2b0, 2.4, 0, 0); scene.add(scene.userData.sun);
+  BL.initLight(scene, renderer, { amb, key, fill, rim, sun: scene.userData.sun }); BL.initFlames(scene); // in a battle the hard sun takes over from these lamps (battlelook.js)
   bodiesG = new THREE.Group(); scene.add(bodiesG); buildBodies(); initGen();
   // orbit lines: ribbons of quads (see orbitMat), 4 vertices and 6 indices a segment; planets, moons, the Belt
   for (const [col, op] of [[0xf2c14e, .34], [0xd8d8d8, .24], [0xb09a80, .17]]) { const SEG = 14000, g = new THREE.BufferGeometry();
@@ -642,9 +644,9 @@ export async function initRender() {
   // missiles: 3-D bodies, one instanced mesh per kind, the fins and bands tinted per instance (hulls.js)
   missileM.std = new Inst(missileGeoOf('std'), missileMaterial(), 2000, true); missileM.emp = new Inst(missileGeoOf('emp'), missileMaterial(), 600, true); missileM.nuke = new Inst(missileGeoOf('nuke'), missileMaterial(), 300, true);
   for (const m of Object.values(missileM)) { m.m.castShadow = false; scene.add(m.m); }
-  for (const t of Object.values(turretM)) scene.add(t.m);
+  for (const t of Object.values(turretM)) { t.m.castShadow = t.m.receiveShadow = true; scene.add(t.m); }
   B.smoke = new Batch(TEX.smoke, { add: false, order: 8 }); B.soot = new Batch(TEX.smoke, { add: false, ground: true, order: 12, cap: 3000 }); /* scorch marks on hulls */ B.dot = new Batch(TEX.dot, { order: 12 }); B.glow = new Batch(TEX.glow, { order: 13, cap: 3000 });
-  B.streak = new Batch(TEX.streak, { ground: true, ax: -.5, order: 11 }); B.plume = new Batch(TEX.plume, { ground: true, ax: -.5, order: 10, cap: 3000 }); B.missile = new Batch(TEX.missile, { add: false, ground: true, order: 11, cap: 2000 }); B.fins = new Batch(TEX.fins, { add: false, ground: true, order: 11, cap: 2000 }); B.anam = new Batch(TEX.anam, { order: 13, cap: 300 }); B.sglow = new Batch(TEX.sunglow, { order: 13, cap: 1500 }); // the soft wide glow of a flash or a fireball
+  B.trail = new Batch(TEX.glow, { ground: true, order: 10, cap: 8000 }); B.streak = new Batch(TEX.streak, { ground: true, ax: -.5, order: 11 }); B.plume = new Batch(TEX.plume, { ground: true, ax: -.5, order: 10, cap: 3000 }); B.missile = new Batch(TEX.missile, { add: false, ground: true, order: 11, cap: 2000 }); B.fins = new Batch(TEX.fins, { add: false, ground: true, order: 11, cap: 2000 }); B.anam = new Batch(TEX.anam, { order: 13, cap: 300 }); B.sglow = new Batch(TEX.sunglow, { order: 13, cap: 1500 }); // the soft wide glow of a flash or a fireball
   B.fire = new Batch(TEX.fire, { order: 14, cap: 2000 }); B.shock = new Batch(TEX.shock, { ground: true, order: 9, cap: 600 }); B.hex = new Batch(TEX.hex, { order: 13, cap: 600 }); B.spark = new Batch(TEX.spark, { ground: true, ax: -.5, order: 11, cap: 4000 });
   for (const b of Object.values(B)) scene.add(b.mesh);
   buildPost();
@@ -677,7 +679,7 @@ function buildPost() {
 }
 export function applyQuality() { // after the preset changes
   if (!renderer) return;
-  DPR = Math.min(preset().dpr, window.devicePixelRatio || 1); renderer.setPixelRatio(DPR); renderer.setSize(S.W, S.H); buildPost();
+  DPR = Math.min(preset().dpr, window.devicePixelRatio || 1); renderer.setPixelRatio(DPR); renderer.setSize(S.W, S.H); buildPost(); BL.applyLook();
   if (GEN.workers.length || GEN.fallback) upgradePlanets();
 }
 export function setBloomK(k) { if (bloomPass) bloomPass.strength.value = .85 * k; }
@@ -853,6 +855,13 @@ const STORMS = { // the giants' named storms, on their painted positions (planet
 };
 // the colour a world throws back onto hulls near it (its albedo, roughly), for the hemisphere light
 const WORLD_LIGHT = { mercury: 0x8a8278, venus: 0xe8c890, earth: 0x6a9ad8, luna: 0x8fa890, mars: 0xc8784a, phobos: 0x6a5a50, deimos: 0x6a5a50, jupiter: 0xd8b890, io: 0xd8c060, europa: 0xb8c8d8, ganymede: 0x9a9890, callisto: 0x7a7470, saturn: 0xe8d8a8, titan: 0xd8a860, rhea: 0xb8b8c0, uranus: 0x9ad8e0, neptune: 0x5a80e0, triton: 0xc8c0c0, pluto: 0xb8a898 };
+const _foc = new THREE.Vector3(), _FM = new THREE.Matrix4(), _FP = new THREE.Vector3();
+// a missile's path: a hair-thin line of cooling exhaust through where she has been, so a salvo reads as so many tracks
+function missileTrail(m, px, ca, sa, L) {
+  const T = m._tr || (m._tr = []), n = T.length; if (!inPip && (!n || S.time - T[n - 1][2] > .07 || S.time < T[n - 1][2])) { T.push([m.x, m.y, S.time]); if (T.length > 12) T.shift(); }
+  let x1 = m.x - ca * L * .5, y1 = m.y - sa * L * .5; const col = hex(S.teamc[m.team].light);
+  for (let i = T.length - 1; i >= 0; i--) { const [x0, y0] = T[i], dx = x1 - x0, dy = y1 - y0, l = hyp(dx, dy); if (l < 1) continue; const k = (i + 1) / (T.length + 1); B.trail.add(x0 + dx / 2, y0 + dy / 2, 2, l * 1.04, Math.max(px * 1.1, L * .05), Math.atan2(dy, dx), i > T.length - 4 ? 0xeaf2ff : col, k * k * .5, 1.3); x1 = x0; y1 = y0; }
+}
 function worldLight(cx, cy) { // the nearest world weighted by how large it looms: light from below the hulls in its colour
   const H = scene.userData.hemi; if (!H) return; let best = null, bk = 0; for (const b of BODIES) { if (b.kind === 'star') continue; const d = hyp(b.x - cx, b.y - cy); const k = clamp(b.r * 3 / Math.max(d, b.r), 0, 1); if (k > bk) { bk = k; best = b; } }
   if (!best || bk < .02) { H.intensity = 0; return; } H.groundColor.set(WORLD_LIGHT[best.id] || 0x8a8a90); H.intensity = bk * 1.1; H.position.set(0, 1, 0); }
@@ -1181,6 +1190,7 @@ function sceneFrame() {
   if ((S.bodyVer || 0) !== bodyVerSeen) buildBodies();
   const sun = BODIES[0], sunP = new THREE.Vector3(sun.x - O.x, 0, sun.y - O.y);
   scene.userData.sun.position.copy(sunP);
+  { const f = S.conn && S.conn.s, fr = f ? vrOf(f) : 0, foc = f ? _foc.set(f.x - O.x, 0, f.y - O.y) : _foc.set(0, 0, 0); BL.light(S.mode === 'battle', sunP, Math.sin(ELEV), foc, f ? Math.max(fr * 2.6, 20) : clamp(d * .5, 40, 6e3), scene.userData.hemi); BL.torchLight(0, 0, 0, 1, 0); }
   ganymedeYard(O, z); venusYard(O, z); yardsHide();
   for (const v of bodyVis) {
     const b = v.b, x = b.x - O.x, y = b.y - O.y, vis = onScr(b.x, b.y, Math.max(b.r * z * 2.6, 40)) && b.r * z > .6;
@@ -1236,7 +1246,7 @@ function sceneFrame() {
     if (!v || v.team !== s.team || (v.is3d && v.vt !== variantOf(s))) { if (v) shipsG.remove(v.g); v = makeShip(s); shipVis.set(s.id, v); }
     // the hull is drawn at its book length times the Hull size setting; below a few pixels its icon takes over,
     // and through a short hand-off band both show, the icon fading as the hull grows
-    const vr = vrOf(s), vz = vr * z, on = onScr(s.x, s.y, Math.max(s.r, vr * 1.5) * z * 3 + 80), iconMode = vz < HAND0;
+    const connV = S.conn && S.conn.s === s ? v : null, vr = vrOf(s), vz = vr * z, on = onScr(s.x, s.y, Math.max(s.r, vr * 1.5) * z * 3 + 80), iconMode = vz < HAND0;
     v.g.visible = on && !iconMode;
     if (!on) continue;
     const dark = disabled(s);
@@ -1245,6 +1255,7 @@ function sceneFrame() {
     if (iconMode) continue;
     // banking, attitude and side thrusters, recoil, hits and damage: shipFx, once a frame (the action window shares the hull)
     if (v.hits === undefined) fxInit(v); if (!inPip) { shipFx(s, v, vr, vz, dark); thrusters(s, v, vr, vz, dark); }
+    v.s = s; if (v.is3d && !v.fit && vz > 90) { const fg = BL.fittingsOf(v.H, s.type); v.fit = fg ? new THREE.Mesh(fg, BL.fitMat()) : new THREE.Object3D(); v.fit.castShadow = v.fit.receiveShadow = true; v.g.add(v.fit); } if (v.fit) v.fit.visible = vz > 90; // her small fittings, once she is big enough on the screen to show them
     v.g.position.set(s.x - O.x, 0, s.y - O.y); v.g.rotation.order = 'YXZ'; v.g.rotation.set(v.bank + v.kr, -s.a + v.ky, v.pitch + v.kp); v.g.scale.setScalar(vr);
     shipFxDraw(s, v, vr, z); shipShadow(s, vr, sunP);
     const st = RCLK < v.hvT ? 'f' : dark || s.cold || RCLK < v.ltT ? 'd' : 'n'; /* the hull flashes only on a heavy blow; running cold, or with her power failing, she shows no lights */ if (v.st !== st) { v.st = st; v.hull.material = v.mats[st]; for (const m of v.sup) m.material = v.mats[st]; }
@@ -1253,19 +1264,25 @@ function sceneFrame() {
     if (thr > .04 && !dark && !(S.gx && S.gx.plumes === false)) {
       // a fusion torch: a long narrow tail whose length follows the throttle (and a transit burn), a white-hot throat, glare on the stern
       const L = vr * (1.1 + 3.2 * thr) * burn * v.sput * (1 + .028 * Math.sin(RCLK * 71 + s.id * 1.9) + .012 * Math.sin(RCLK * 157 + s.id * .7)) /* a steady shimmer, not per-frame noise */, W = vr * (s.def.fighter ? .3 : .38), ca = Math.cos(s.a), sa = Math.sin(s.a), bx = s.x - ca * vr * (-v.xmin + .05), by = s.y - sa * vr * (-v.xmin + .05);
-      const pc = s.team === 0 ? 0xffb080 : 0xffd0a0, al = Math.min(1, .5 + thr * .5), fl = .93 + .07 * Math.sin(S.time * 41 + s.id) + .03 * Math.sin(S.time * 97 + s.id * 3), nb = Math.max(1, v.bells.length);
+      const pc = 0x9cc6ff, al = Math.min(1, .5 + thr * .5), fl = .93 + .07 * Math.sin(S.time * 41 + s.id) + .03 * Math.sin(S.time * 97 + s.id * 3), nb = Math.max(1, v.bells.length);
       for (const yy of v.bells) { const ox = -sa * yy * vr, oy = ca * yy * vr, pl = L / Math.max(1, nb * .55), pw = W / Math.max(1, nb * .6);
+        if (vz > 14 && v.nozzles) {} // close enough to have a shape: drawn below, one flame a bell
+        else {
         B.plume.add(bx + ox, by + oy, 0, pl * fl, pw, s.a, pc, al * .9, 1.4); /* the tail */
-        B.plume.add(bx + ox, by + oy, 1, pl * .42 * fl, pw * .55, s.a, 0xffffff, al, 2.2); /* the white throat */
-        if (vz > 20) B.glow.add(bx + ox - ca * pw * .3, by + oy - sa * pw * .3, 1, pw * 1.2, pw * 1.2, 0, pc, thr * .35, 1.4); } /* and its glare on the stern */
-      if (vz > 24) B.sglow.add(bx + ca * vr * .22, by + sa * vr * .22, 1.2, vr * .9, vr * .55, s.a, pc, thr * .16 * fl, 1.2); /* the torch lighting her aft quarter, a warm wash on the hull */
+        B.plume.add(bx + ox, by + oy, 1, pl * .42 * fl, pw * .55, s.a, 0xffffff, al, 2.2); /* the white throat */ }
+        if (vz > 20 && !connV) B.glow.add(bx + ox - ca * pw * .3, by + oy - sa * pw * .3, 1, pw * 1.2, pw * 1.2, 0, pc, thr * (connV ? .14 : .35), 1.4); } /* and its glare on the stern */
+      if (vz > 14 && v.nozzles) { _FM.makeRotationFromEuler(v.g.rotation); const q = al * fl, Lf = L / Math.max(1, Math.sqrt(nb) * .8); let tx = 0, th = 0, ty = 0;
+        for (const [nx, nh, nz, nr] of v.nozzles) { _FP.set(nx * vr, nh * vr, nz * vr).applyMatrix4(_FM); const fx = s.x - O.x + _FP.x, fy = s.y - O.y + _FP.z; tx += fx / nb; th += _FP.y / nb; ty += fy / nb; // a blue sheath round a white core
+          BL.flame(fx, _FP.y, fy, s.a, Lf * 1.3, nr * vr * 1.05, .14 * q, .36 * q, 1 * q); BL.flame(fx, _FP.y, fy, s.a, Lf * .45, nr * vr * .62, 1.3 * q, 1.7 * q, 2.3 * q); }
+        if (connV) BL.torchLight(tx - ca * vr * .3, th, ty - sa * vr * .3, vr, thr * fl); }
+      if (vz > 24 && !connV) B.sglow.add(bx + ca * vr * .22, by + sa * vr * .22, 1.2, vr * .9, vr * .55, s.a, pc, thr * .16 * fl, 1.2); /* the torch lighting her aft quarter, a warm wash on the hull */
     }
     turrets(s, z, v.T * vr / 2, vr, v);
   }
-  drawWrecks(z, seen);
+  drawWrecks(z, seen); drawBreaks(z); BL.endFlames();
   for (const s of S.ships) if (!s.dead && s.def.bow !== false) for (const w of s.weapons) if (w.chg && w.def.bow && onScr(w.mx, w.my, 120)) { // the muzzle of a charging lance glows
     const k = clamp((S.time - (w.chg0 ?? S.time)) / Math.max(.1, w.chg - (w.chg0 ?? S.time)), 0, 1), gs = Math.max(14 + 40 * k, (6 + 10 * k) * px) * (w.def.huge ? 2 : 1); B.glow.add(w.mx, w.my, 4, gs, gs, 0, w.def.col || 0xff6a3d, .3 + .5 * k, 1.8); }
-  for (const [id, v] of shipVis) if (!seen.has(id)) { shipsG.remove(v.g); shipVis.delete(id); }
+  for (const [id, v] of shipVis) if (!seen.has(id)) { if (!inPip) breakUp(v); shipsG.remove(v.g); shipVis.delete(id); }
   for (const [id, v] of structVis) if (!seen.has(id)) { shipsG.remove(v.g); structVis.delete(id); }
   for (const t of Object.values(turretM)) t.end();
 
@@ -1321,10 +1338,10 @@ function sceneFrame() {
     const tc = m.emp ? 0x8fd3ff : m.nuke ? 0xff4b3e : hex(S.teamc[m.team].light);
     (m.nuke ? missileM.nuke : m.emp ? missileM.emp : missileM.std).add(m.x, m.y, 3, -da, L, L, L, tc); // the 3-D body, its fins and bands in the team's colour (hulls.js)
     if (m.nuke && (S.time * 5 | 0) % 2) B.glow.add(m.x + ca * L * .1, m.y + sa * L * .1, 3.1, Wd * 2.2, Wd * 2.2, 0, 0xff5040, .9, 1.8); // the warhead's blinking light
-    if (m.thrusting) { const ex = m.emp ? 0x8fd3ff : 0xffc8a0, fl = .9 + .1 * Math.sin(S.time * 53 + m.x), nx = m.x - ca * L * .5, ny = m.y - sa * L * .5, pl = Math.max(L * 3.2, 12 * px) * (m.nuke ? 1.3 : 1) * fl; // the plume follows the body, with a floor so a salvo reads at range
+    if (m.thrusting) { const ex = m.emp ? 0x8fd3ff : m.nuke ? 0xffb090 : 0xe4efff, fl = .9 + .1 * Math.sin(S.time * 53 + m.x), nx = m.x - ca * L * .5, ny = m.y - sa * L * .5, pl = Math.max(L * 3.2, 12 * px) * (m.nuke ? 1.3 : 1) * fl; // the plume follows the body, with a floor so a salvo reads at range
       const gs = glare(nx, ny, Math.max(Wd * 1.5, 2 * px)); B.glow.add(nx, ny, 3, gs, gs, 0, ex, .8, 1.8); // glare at the nozzle
       B.plume.add(nx, ny, 2, pl, Math.max(Wd * 1.3, 4), da, ex, .95, 1.6); /* the tail */ B.plume.add(nx, ny, 2.01, pl * .45, Math.max(Wd * .7, 2.5), da, 0xffffff, 1, 2.4); /* the white throat */
-      if (!S.paused && !inPip && Math.random() < 36 * GDT && px < 40) S.parts.push({ x: m.x - ca * 8, y: m.y - sa * 8, vx: m.vx * .15 + rand(-6, 6), vy: m.vy * .15 + rand(-6, 6), life: m.nuke ? 2.2 : 1.1, max: m.nuke ? 2.2 : 1.1, size: (m.nuke ? 9 : 4) + px * .6, col: 0x9a948c, smoke: 1, drag: 1.5 }); }
+      if (!m.nuke) missileTrail(m, px, ca, sa, L); else if (!S.paused && !inPip && Math.random() < 36 * GDT && px < 40) S.parts.push({ x: m.x - ca * 8, y: m.y - sa * 8, vx: m.vx * .15 + rand(-6, 6), vy: m.vy * .15 + rand(-6, 6), life: m.nuke ? 2.2 : 1.1, max: m.nuke ? 2.2 : 1.1, size: (m.nuke ? 9 : 4) + px * .6, col: 0x9a948c, smoke: 1, drag: 1.5 }); }
   }
   for (const f of S.flashes) { const k = f.life / f.max, g = 1 - k, e = 1 - (1 - g) * (1 - g), R = Math.max(f.r * 2, (f.px || 0) * px) * (f.fire ? .6 + e * .6 : 1); if (f._rot == null) f._rot = (f.x * 5.3 + f.y * 2.9) % TAU;
     B.sglow.add(f.x, f.y, 6, R * (f.fire ? .8 : 1.2), R * (f.fire ? .8 : 1.2), 0, f.blue ? 0xb0dcff : f.col || 0xffd7a0, f.fire ? k * .9 : k * k, 2);
@@ -1420,17 +1437,17 @@ function mats3(type, fac, col, k) {
   if (MAT[k]) return MAT[k];
   const P = paintOf(type, fac), [map, emi, bump, rough] = hullTextures(type, fac);
   const trimC = new THREE.Color(col.main); if (P.trimMix) trimC.lerp(new THREE.Color(fac === 'rim' ? 0xe8e2d0 : 0xd9b25a), P.trimMix);
-  const std = o => new THREE.MeshStandardMaterial({ flatShading: true, metalness: P.metal ?? .55, roughness: P.rough ?? .5, ...o });
+  const base = o => ({ flatShading: true, metalness: P.metal ?? .55, roughness: P.rough ?? .5, ...o }), std = o => new THREE.MeshStandardMaterial(base(o)), skin = (o, w) => BL.hullMat(base(o), type, w); // skin: with the fine plating of battlelook.js
   const bs = preset().post ? .0045 : .003; // plate relief: the edges catch the key light
-  const hull = std({ color: P.hull, map, emissiveMap: emi, emissive: 0xffffff, emissiveIntensity: 1.25, bumpMap: bump, bumpScale: bs, roughnessMap: rough });
-  const trim = std({ color: trimC, emissive: new THREE.Color(col.main), emissiveIntensity: .2, roughness: .36, metalness: .7 });
-  const dark = std({ color: P.dark, metalness: .7, roughness: .62, bumpMap: bump, bumpScale: bs * .6 });
-  const glow = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffc890, emissiveIntensity: 1.1 });
-  const armour = std({ color: P.armour, map, roughness: (P.rough ?? .5) + .1, bumpMap: bump, bumpScale: bs * 1.4, roughnessMap: rough });
+  const hull = skin({ color: P.hull, map, emissiveMap: emi, emissive: 0xffffff, emissiveIntensity: 1.25, bumpMap: bump, bumpScale: bs, roughnessMap: rough });
+  const trim = skin({ color: BL.fine() ? trimC.clone().multiplyScalar(.5) : trimC, emissive: new THREE.Color(col.main), emissiveIntensity: BL.fine() ? .03 : .2, roughness: .5, metalness: .5 }, 1.3);
+  const dark = skin({ color: P.dark, metalness: .7, roughness: .62, bumpMap: bump, bumpScale: bs * .6 }, .4);
+  const glow = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xc4dcff, emissiveIntensity: 1.2 }); // the drives' throats, blue-white
+  const armour = skin({ color: P.armour, map, roughness: (P.rough ?? .5) + .1, bumpMap: bump, bumpScale: bs * 1.4, roughnessMap: rough }, 1.2);
   const gun = std({ color: P.gun, metalness: .8, roughness: .34 });
   const red = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3020, emissiveIntensity: 2.2 }), green = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x30ff70, emissiveIntensity: 2.2 });
   const flash = std({ color: 0x8a8580, map, emissive: 0xff9070, emissiveIntensity: .8 });
-  const dh = std({ color: 0x4a4a4c, map }), dd = std({ color: 0x2a2a2c });
+  const dh = skin({ color: 0x4a4a4c, map }), dd = std({ color: 0x2a2a2c });
   return MAT[k] = { n: [hull, trim, dark, glow, armour, gun, red, green], f: [flash, flash, dark, flash, flash, flash, red, green], d: [dh, dd, dark, dd, dh, dd, dd, dd], bell: { emissiveIntensity: 0 } };
 }
 // the strategic map's parade: [{ id, type, fac (style key), col (palette), x, y, a, vr }] — a mesh per ship, kept between frames
@@ -1466,8 +1483,8 @@ const variantOf = s => (s.type === 'dread' && s.cmdr ? (NAMED.find(([re]) => re.
 function makeShip(s) {
   if (HAS_3D(s.type)) {
     const vt = variantOf(s), H = buildHull(s.type, facKey(s.team) || 'none', vt), mats = shipMats3(s.type, s.team), g = new THREE.Group();
-    const hull = new THREE.Mesh(H.geo, mats.n); g.add(hull); shipsG.add(g);
-    return { g, hull, sup: [], mats, team: s.team, st: 'n', xmin: H.xmin, bells: H.bells, T: H.top * 2, hw: H.hw, deck: H.deck, band: H.band, is3d: true, vt };
+    const hull = new THREE.Mesh(H.geo, mats.n); hull.castShadow = hull.receiveShadow = true; g.add(hull); shipsG.add(g);
+    return { g, hull, H, sup: [], mats, team: s.team, st: 'n', xmin: H.xmin, bells: H.bells, nozzles: H.nozzles, T: H.top * 2, hw: H.hw, deck: H.deck, band: H.band, is3d: true, vt };
   }
   const geo = hullGeo(s.type, facKey(s.team)), mats = shipMats(s.type, s.team), g = new THREE.Group();
   const hull = new THREE.Mesh(geo.hull, mats.n); g.add(hull); const sup = [];
@@ -1615,6 +1632,17 @@ function shipFxDraw(s, v, vr, z) {
 
 // a capital ship in her death throes, and the hulk she leaves: one mesh each, reusing the ship's own hull and its dark
 // materials; the throes add fires along the hull and a flicker of the flash material. Nothing is drawn off screen.
+const BREAKS = []; // the pieces of ships that died outright: { g, x, y, vx, vy, a, t0, vr }. A capital's stay with her hulk (drawWrecks)
+function breakUp(v) {
+  const s = v.s; if (!s || !s.dead || !v.is3d || s.offField || s.docked || S.mode !== 'battle' || !BL.fine() || S.wrecks.some(w => w.id === s.id) || S.hulks.some(h => h.id === s.id)) return;
+  const vr = vrOf(s); if (!onScr(s.x, s.y, vr * S.cam.z * 3 + 80) || vr * S.cam.z < 6) return;
+  const g = BL.makeBreak(v.H, v.mats.d, s.id); shipsG.add(g); BREAKS.push({ g, x: s.x, y: s.y, vx: s.vx, vy: s.vy, a: s.a, t0: S.time, vr }); if (BREAKS.length > 24) shipsG.remove(BREAKS.shift().g);
+}
+function drawBreaks(z) {
+  for (let i = BREAKS.length - 1; i >= 0; i--) { const b = BREAKS[i], t = S.time - b.t0; if (t < 0 || t > 60 || S.mode !== 'battle') { shipsG.remove(b.g); BREAKS.splice(i, 1); continue; }
+    const x = b.x + b.vx * t, y = b.y + b.vy * t; b.g.visible = onScr(x, y, b.vr * z * 5 + 80); if (!b.g.visible) continue;
+    b.g.position.set(x - O.x, 0, y - O.y); b.g.rotation.set(0, -b.a, 0); b.g.scale.setScalar(b.vr * (t > 55 ? (60 - t) / 5 : 1)); BL.poseBreak(b.g, t, 2.4); }
+}
 function drawWrecks(z, seen) {
   for (const L of [S.wrecks, S.hulks]) for (const w of L || []) {
     if (w.dead) continue; const key = 'w' + w.id; seen.add(key);
@@ -1623,6 +1651,7 @@ function drawWrecks(z, seen) {
     if (!on) { if (v) v.g.visible = false; continue; }
     if (!v) { v = makeShip({ type: w.type, team: w.origTeam ?? w.team, cmdr: w.cmdr, vt: w.vt, def: w.def }); v.g.rotation.order = 'YXZ'; shipVis.set(key, v); }
     v.g.visible = true; v.g.position.set(w.x - O.x, 0, w.y - O.y); v.g.rotation.set(w.roll, -w.a, 0); v.g.scale.setScalar(vr);
+    if (w.hulk && v.is3d && BL.fine()) { if (!v.brk) { v.brk = BL.makeBreak(v.H, v.mats.d, w.id); v.g.add(v.brk); v.hull.visible = false; } BL.poseBreak(v.brk, Math.max(0, S.time - (w.t0 ?? 0)), 1); } // her reactor has gone: she lies in pieces
     if (!w.hulk && !inPip && RCLK > (v.fT || 0) + .05 && Math.random() < 4.2 * GDT) v.fT = RCLK + 1 / 45; const st = !w.hulk && RCLK < (v.fT || 0) ? 'f' : 'd'; /* a flicker that lasts a beat at any refresh rate */ if (v.st !== st) { v.st = st; v.hull.material = v.mats[st]; for (const m of v.sup) m.material = v.mats[st]; }
     if (v.mats.bell) v.mats.bell.emissiveIntensity = 0;
     if (!w.hulk) { const k = (S.time - w.t0) / w.T, ca = Math.cos(w.a), sa = Math.sin(w.a);
@@ -1944,7 +1973,7 @@ function drawOverlay(z, px, icons) {
       if (disabled(s) && (s.surrendered || s.derelict ? s.r * z > 3 : isSel || s.def.cmd || s.r * z > 14) && !(s.def.static && s.team === 2)) label(s.surrendered ? 'STRUCK COLORS' : s.derelict ? (s.team === 2 ? 'HULK' : 'DERELICT') : 'EMP ' + s.emp.toFixed(0) + 's', ...fp(s.x, s.y + s.r + 8 * px), s.surrendered ? 0xffffff : s.derelict ? 0xc0c4c8 : 0x8fd3ff);
     }
     if (!s.surrendered && !disabled(s) && (s.broken || s.waver > S.time) && (isSel || !minLab && (s.broken ? s.r * z > 2.5 || s.def.cmd : s.r * z > 6))) label(s.broken ? (s.orderly ? 'WITHDRAWING' : 'BROKEN · RUNNING') : 'WAVERING', ...fp(s.x, s.y + s.r + 8 * px), s.broken ? (s.team === 0 ? 0xff8a7a : 0xffd27a) : 0xe8c87e, false, true);
-    if (s.cmdr && (isSel || !minLab && s.r * z > 14 && (S.mode !== 'battle' || s.hp < s.def.hp * .6 || S.time - (s.lastHit ?? -99) < 4) || S.inspect === s)) label('★ ' + s.cmdr.name, ...fp(s.x, s.y - Math.max(s.r + 12, 14 * px) - (s.def.shield ? 40 : 30) * px), s.team === 0 ? 0xf2c14e : hex(S.teamc[s.team].light));
+    if (!S.conn && s.cmdr && (isSel || !minLab && s.r * z > 14 && (S.mode !== 'battle' || s.hp < s.def.hp * .6 || S.time - (s.lastHit ?? -99) < 4) || S.inspect === s)) label('★ ' + s.cmdr.name, ...fp(s.x, s.y - Math.max(s.r + 12, 14 * px) - (s.def.shield ? 40 : 30) * px), s.team === 0 ? 0xf2c14e : hex(S.teamc[s.team].light));
     if (s.team === 2 && s.def.static && (isSel || S.inspect === s || s.r * z > 12)) label((s.derelict ? 'ABANDONED ' : 'NEUTRAL ') + s.def.name.toUpperCase(), ...fp(s.x, s.y + s.r + 8 * px), 0xc0c4c8);
     if (!S.conn && s.h && (isSel || s.r * z > 20) && s.team === 0 && (s.h.ripwing || s.h.starshell || s.h.boarder)) label([s.h.ripwing ? `${s.h.ripwing} ripWing${s.h.ripwing === 1 ? '' : 's'}` : '', s.h.starshell ? `${s.h.starshell} starShells` : '', s.h.boarder ? `${s.h.boarder} pod${s.h.boarder === 1 ? '' : 's'}` : '', s.hmode === 'hold' ? 'holding' : ''].filter(Boolean).join(' · '), ...fp(s.x, s.y + s.r + 8 * px + (disabled(s) ? 14 * px : 0)), 0xcfd8e0);
   }
@@ -1954,7 +1983,7 @@ function drawOverlay(z, px, icons) {
   for (const gr of groupList()) {
     const f = gr.flag; if (!f || f.dead || f.offField) continue;
     const isSel = gr.members.some(m => sel.includes(m));
-    if (z >= .008 && onScr(f.x, f.y, 80)) { g.flat(f.x, f.y); label('⚑ ' + (ROMAN[gr.n - 1] || gr.n) + ' ' + gr.name.toUpperCase(), ...fp(f.x, f.y + Math.max(f.r + 10, 12 * px) + (f.h ? 16 * px : 0)), isSel ? 0x3ddc84 : 0xc8b890, false, true); }
+    if (z >= .008 && onScr(f.x, f.y, 80)) { g.flat(f.x, f.y); if (!S.conn) label('⚑ ' + (ROMAN[gr.n - 1] || gr.n) + ' ' + gr.name.toUpperCase(), ...fp(f.x, f.y + Math.max(f.r + 10, 12 * px) + (f.h ? 16 * px : 0)), isSel ? 0x3ddc84 : 0xc8b890, false, true); }
     if (!isSel) continue;
     g.ground(); const ca = Math.cos(gr.hdg), sa = Math.sin(gr.hdg);
     g.moveTo(f.x, f.y).lineTo(f.x + ca * (f.r + 160), f.y + sa * (f.r + 160)).stroke({ width: 1.5 * px, color: 0x3ddc84, alpha: .45 });

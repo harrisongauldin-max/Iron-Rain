@@ -14,7 +14,7 @@ import { sfx } from './audio.js';
 import * as TC from './tactics.js';
 
 const hyp = Math.hypot, PI = Math.PI;
-const LENS = 50, EL = 11 * PI / 180;        // a wider lens than the fleet view, eleven degrees above the plane
+const LENS = 50, EL = 14 * PI / 180;        // a wider lens than the fleet view, fourteen degrees above the plane
 const DEAD = .03;                           // rad: a pointer this close to the middle is "straight ahead"
 const Q = { x: 0, y: 0, k: 0, ok: false };
 let el = null, hudT = 0;
@@ -42,7 +42,7 @@ export function give(why) {
   const c = S.conn; if (!c) return; S.conn = null; const s = c.s;
   if (!s.dead && s.order && s.order.type === 'idle') setIdle(s); // she holds where she is now, not where she was when the helm was taken
   S.follow = null; S.cam.x = s.x; S.cam.y = s.y; S.cam.z = c.back.z;
-  document.body.classList.remove('conn'); if (el) el.classList.add('hide');
+  document.body.classList.remove('conn', 'connall'); if (el) el.classList.add('hide');
   if (why !== undefined && why !== null) toast(why, 'bad', s.dead ? null : s); else if (why === undefined) toast(`${name(s)}'s captain has the helm`, '');
   forceUI();
 }
@@ -66,7 +66,7 @@ function camTick(dt) {
   }
   aim(c, s, c.look + (c.hold != null && !c.rmb ? 0 : off));
   // behind her and a little above, looking past her: she sits in the lower part of the frame
-  const vr = s.def.vr0 ? s.def.vr0 * (S.hullX || 30) / 30 : s.r, d = Math.max(60, vr * 9) * c.zoom, ux = Math.cos(c.look), uy = Math.sin(c.look), ah = d * .37;
+  const vr = s.def.vr0 ? s.def.vr0 * (S.hullX || 30) / 30 : s.r, d = Math.max(30, vr * 5.4) * c.zoom, ux = Math.cos(c.look), uy = Math.sin(c.look), ah = d * .2;
   S.follow = { x: s.x + ux * ah, y: s.y + uy * ah, title: 'THE HELM', shot: { fov: LENS } }; S.followW = null; S.dirShot = null; TC.T.glide = null;
   S.cam.x = S.follow.x; S.cam.y = S.follow.y; S.cam.z = S.H / (2 * TANH * d); setView(c.el, c.look + PI / 2);
   draw(c, s); if ((hudT -= dt) <= 0) { hudT = .1; hud(c, s); }
@@ -97,9 +97,9 @@ function build() {
   if (!el) { el = document.createElement('div'); el.id = 'conn';
     el.innerHTML = `<div class="cx ring"></div><div class="cx tgt"><span></span></div><div class="cx way"><span></span></div>
       <div class="cwarn"></div><div class="cpan"><div class="cthr"><i></i><b></b></div><div class="cmain"><div class="cn"></div><div class="cst"></div></div>
-      <div class="ckeys"><span><kbd>Mouse</kbd>nose</span><span><kbd>Wheel</kbd>drive</span><span><kbd>Left</kbd>guns</span><span><kbd>Right</kbd>look round</span><span><kbd>T</kbd>missiles</span><span><kbd>Tab</kbd>next target</span><span><kbd>R</kbd>turn over</span><span><kbd>X</kbd>cut the drive</span><span><kbd>B</kbd>brace</span><span><kbd>Z</kbd>give her back</span></div></div>`;
+      <div class="ckeys"><span><kbd>Mouse</kbd>nose</span><span><kbd>Wheel</kbd>drive</span><span><kbd>Left</kbd>guns</span><span><kbd>Right</kbd>look round</span><span><kbd>T</kbd>missiles</span><span><kbd>Tab</kbd>next target</span><span><kbd>R</kbd>turn over</span><span><kbd>X</kbd>cut the drive</span><span><kbd>B</kbd>brace</span><span><kbd>M</kbd>map and bars</span><span><kbd>Z</kbd>give her back</span></div></div>`;
     document.body.appendChild(el); }
-  el.classList.remove('hide'); hudT = 0;
+  el.classList.remove('hide'); hudT = 0; el.classList.add('keys'); setTimeout(() => { if (el) el.classList.remove('keys'); }, 14000); // the keys show at first, and with M after that
 }
 const put = (e, x, y, ok) => { e.style.display = ok ? 'block' : 'none'; if (ok) e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
 function draw(c, s) {
@@ -142,6 +142,7 @@ export function initHelm(cv) {
     else if (k === 'w' || k === 's') c.thr = clamp(c.thr + (k === 'w' ? .1 : -.1), 0, 1);
     else if (k === 'a' || k === 'd') { held[k] = true; c.turn = (held.d ? 1 : 0) - (held.a ? 1 : 0); }
     else if (k === 'x') c.thr = 0;
+    else if (k === 'm' && !e.repeat) document.body.classList.toggle('connall'); // the bars and the map, when they are wanted
     else if (k === 'r' && !e.repeat && c.on && hyp(c.s.vx, c.s.vy) > 5) { c.flip = true; c.hold = c.s.a; c.mx = S.mouse.x; c.my = S.mouse.y; sfx('ack'); }
     else if (k === 'tab') next(c);
     else if (k === 't' && !e.repeat) { const b = bearing(c.s, c.t); if (!c.t || !b.msl) { toast(!b.ammo ? 'No missiles left' : !c.t ? 'No target ahead for the missiles' : `Out of missile reach (${km(b.mslR)})`, 'bad'); sfx('deny'); } else { c.volley = S.time + 3; sfx('ack'); } }

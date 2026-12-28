@@ -79,7 +79,7 @@ function cylZ(x, y, z0, z1, r, seg = 8) { const g = new THREE.CylinderGeometry(r
 
 // collects geometry by material slot, keeps the hull's surfaces for placing guns, and merges into one geometry
 class Kit {
-  constructor() { this.parts = [...Array(NSLOT)].map(() => []); this.bells = []; this.top = 0; this.surf = []; this.body = null; this.band = [0, .62]; }
+  constructor() { this.parts = [...Array(NSLOT)].map(() => []); this.bells = []; this.nozzles = []; this.top = 0; this.surf = []; this.body = null; this.band = [0, .62]; }
   add(slot, g) { if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); this.parts[slot].push(g.index ? g.toNonIndexed() : g); return this; }
   loft(slot, secs, x0, x1, deck = true) { if (!this.body && this.profile) for (const s of secs) if (!s.p) s.p = this.profile; const S = smooth(secs); if (deck) this.surf.push(S); if (!this.body) this.body = S; return this.add(slot, loft(S, x0, x1)); }
   build() {
@@ -119,7 +119,7 @@ function bow(K, st, x, y, w, h, R) { // the prow: a crescent blade (Society line
 function engines(K, x, y, list, r, L) { // bells with a glowing throat and a trim ring
   if (K.tags && K.tags.has('t')) { r *= 1.22; L *= 1.35; } // a torch drive: bigger bells
   for (const [yy, zz] of list) { K.add(SLOT.dark, bell(x, y + yy, zz, r, L)); K.add(SLOT.armour, cylX(x - L * .16, x + L * .3, y + yy, zz, r * .84, 14)); K.add(SLOT.armour, ringG(x - L * .5, y + yy, zz, r * .9, r * .05)); // the bell, its mount collar, a stiffening hoop
-    K.add(SLOT.glow, disc(x - L * .9, y + yy, zz, r * .74)); K.add(SLOT.trim, ringG(x - L, y + yy, zz, r * .98, r * .07)); K.bells.push(zz); }
+    K.add(SLOT.glow, disc(x - L * .9, y + yy, zz, r * .74)); K.add(SLOT.trim, ringG(x - L, y + yy, zz, r * .98, r * .07)); K.bells.push(zz); K.nozzles.push([x - L * .9, y + yy, zz, r * .74]); }
 }
 // broadside gun decks that sit on the hull's flank: a deck rail, and houses of rail guns pointing outboard
 function gunDecks(K, body, x0, x1, y, n, barrels, scale = 1, reach = 1) {
@@ -150,7 +150,10 @@ function patches(K, R, x0, x1, body, h, n) { // the Republic's bolted-on refit a
 function stripe(K, body, x0, x1, side, y, slot = SLOT.trim) { // a painted line down the flank, following the hull
   const n = 10; for (let i = 0; i < n; i++) { const xa = x0 + (x1 - x0) * i / n, xb = x0 + (x1 - x0) * (i + 1) / n, s = at(body, (xa + xb) / 2); K.add(slot, box((xa + xb) / 2, s.y + y * s.h, side * (s.w * (1 - .3 * Math.abs(y)) + .003), xb - xa + .002, .01, .004)); }
 }
-function navLights(K, xs, zs, y) { K.add(SLOT.red, box(xs, y, -zs, .012, .012, .012)); K.add(SLOT.green, box(xs, y, zs, .012, .012, .012)); }
+function navLights(K, xs, zs, y) { // at the wing tips; where a class has no wing out there, on her flank
+  let near = 1; for (const L of K.parts) for (const g of L) { const P = g.attributes.position; for (let i = 0; i < P.count; i++) near = Math.min(near, Math.hypot(P.getX(i) - xs, P.getY(i) - y, P.getZ(i) - zs)); }
+  if (near > .045 && K.body) { const a = at(K.body, xs); zs = a.w + .004; y = a.y || 0; }
+  K.add(SLOT.red, box(xs, y, -zs, .012, .012, .012)); K.add(SLOT.green, box(xs, y, zs, .012, .012, .012)); }
 function bridge(K, x, y, w, h, tiers = 2) { // a raked citadel: each tier a faired deckhouse (long sloped face forward, a short one aft), wing arms and a mast on the top one
   let yy = y, cx = x, L = w, hw = w * .275, hh = h / 2;
   for (let i = 0; i < tiers; i++) { const s = 1 - i * .28; L = w * s; hw = w * .275 * s; hh = h * s / 2; cx = x - i * .02;
@@ -507,7 +510,7 @@ export function buildHull(type, fac, variant = '') {
   // the height of the hull's top surface at (x, z), down the chamfer toward the flank
   const surfTop = (a, z) => { const c = Math.min(.49, a.b ?? .3), az = Math.abs(z), e = a.w * (1 - c); return (a.y || 0) + (az <= e ? a.h : a.h - (az - e) * a.h / a.w); };
   const deck = (x, z) => { let top = -1e9; for (const S of surf) if (inX(S, x)) { const a = at(S, x); if (Math.abs(z) <= a.w * .98) top = Math.max(top, surfTop(a, z)); } return top > -1e8 ? top : surfTop(at(body, x), z); };
-  return CACHE[key] = { geo: K.build(), bells: K.bells, xmin: x0, top: K.top, hw, deck, band: K.band };
+  return CACHE[key] = { geo: K.build(), bells: K.bells, nozzles: K.nozzles, xmin: x0, top: K.top, hw, deck, band: K.band };
 }
 
 // ---------------------------------------------------------------- the stations
