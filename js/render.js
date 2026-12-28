@@ -896,6 +896,12 @@ function spinPhase(b, L, i) { const E = L && L.pos.earth, sp = L && L.pos.sun; c
 // a moon keeps one face to its parent, but in the map its parent does not move round the Sun between turns, so it turns slowly on the wall clock too (a lap in four minutes) so as not to look painted on
 const moonSpin = () => performance.now() / 1000 / 240 * TAU;
 // a moon in its parent's shadow: how deep (0..1), by how close it sits to the Sun-parent line on the far side
+// how far a point is into the shadow of a world: 0 in the light, 1 with the Sun behind it
+function worldShade(x, y) {
+  let k = 0; const l = hyp(x, y) || 1, ux = x / l, uy = y / l; // the Sun is at the origin
+  for (const b of BODIES) { if (b.kind === 'star') continue; const dx = x - b.x, dy = y - b.y, t = dx * ux + dy * uy; if (t <= 0 || t > 1.5e6) continue; const off = Math.abs(dx * uy - dy * ux), soft = b.r * .12 + t * .0047; k = Math.max(k, clamp((b.r + soft - off) / (2 * soft), 0, 1)); }
+  return k;
+}
 function eclipseK(mx, my, px, py, pr, sunP) { let lx = px - sunP.x, ly = py - sunP.z; const l = hyp(lx, ly) || 1; lx /= l; ly /= l; const dx = mx - px, dy = my - py, t = dx * lx + dy * ly; if (t <= 0) return 0;
   const perp = Math.abs(dx * ly - dy * lx), um = pr * (1 - t / (l * 1.1)); return clamp((pr * 1.15 - perp) / (pr * 1.15 - Math.max(um, pr * .5) + 1e-6), 0, 1) * (perp < pr * 1.15 ? 1 : 0); }
 // auroral ovals: Earth's green, the giants' violet-blue (seen by Hubble in ultraviolet; here given a little visible colour)
@@ -1197,7 +1203,7 @@ function sceneFrame() {
   lensTick(); // the opening shot's long lens, and the way back from it
   const c = S.cam, z = c.z, px = 1 / z, d = camDist();
   O.x = c.x; O.y = c.y; worldLight(c.x, c.y);
-  camera.aspect = S.W / S.H; camera.fov = FOV; camera.near = d * .04; camera.far = S.conn ? Math.max(d * 30, 4e5) : d * 30; camera.position.set(...camOffset(d)); // at the helm the camera is close in, and the world behind the battle still shows
+  camera.aspect = S.W / S.H; camera.fov = FOV; camera.near = d * .04; camera.far = S.mode === 'battle' ? Math.max(d * 30, 4e5) : d * 30; camera.position.set(...camOffset(d)); // at the helm the camera is close in, and the world behind the battle still shows
   camera.lookAt(0, 0, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   NEAR.on = !!S.conn; if (S.conn) { const o = camOffset(d), h = hyp(o[0], o[2]) || 1; NEAR.x = c.x + o[0]; NEAR.y = c.y + o[2]; NEAR.ux = -o[0] / h; NEAR.uy = -o[2] / h; }
   bgMesh.material.uniforms.nk.value = (S.gx ? S.gx.sky : 1) * (S.conn ? .22 : 1); // and the sky is black, so the ships and their drives are the light
@@ -1211,7 +1217,7 @@ function sceneFrame() {
   if ((S.bodyVer || 0) !== bodyVerSeen) buildBodies();
   const sun = BODIES[0], sunP = new THREE.Vector3(sun.x - O.x, 0, sun.y - O.y);
   scene.userData.sun.position.copy(sunP);
-  { const f = S.conn && S.conn.s, fr = f ? vrOf(f) : 0, foc = f ? _foc.set(f.x - O.x, 0, f.y - O.y) : _foc.set(0, 0, 0); BL.light(S.mode === 'battle', sunP, Math.sin(ELEV), foc, f ? Math.max(fr * 2.6, 20) : clamp(d * .5, 40, 6e3), scene.userData.hemi); BL.torchLight(0, 0, 0, 1, 0); }
+  { const f = S.conn && S.conn.s, fr = f ? vrOf(f) : 0, foc = f ? _foc.set(f.x - O.x, 0, f.y - O.y) : _foc.set(0, 0, 0); BL.light(S.mode === 'battle', sunP, Math.sin(ELEV), foc, f ? Math.max(fr * 2.6, 20) : clamp(d * .5, 40, 6e3), scene.userData.hemi, S.mode === 'battle' ? worldShade(foc.x + O.x, foc.z + O.y) : 0); BL.torchLight(0, 0, 0, 1, 0); }
   ganymedeYard(O, z); venusYard(O, z); yardsHide();
   for (const v of bodyVis) {
     const b = v.b, x = b.x - O.x, y = b.y - O.y, vis = onScr(b.x, b.y, Math.max(b.r * z * 2.6, 40)) && b.r * z > .6;

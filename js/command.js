@@ -84,7 +84,7 @@ export function giveHeir(h, to, how) {
   chron('capture', `${H.name} passes to ${to.name}.`, null, to.owner);
 }
 // the war's commanders in 753 PCE. Ranks are game ranks; the Republic promotes officers of every Colour.
-const LORE = {
+export const LORE = {
   rep: [
     { name: 'Darrow au Andromedus', title: 'ArchImperator of the Republic, the Reaper', house: 'sov', rank: 3, talents: ['rain', 'breacher', 'inspiring', 'peerless'], fleet: 'White Fleet', age: 33, colour: 'Red-born Gold' },
     { name: 'Sevro au Barca', title: 'Imperator, leader of the Howlers', house: 'sov', rank: 2, talents: ['breacher', 'hunter'], fleet: 'Home Fleet', colour: 'Gold' },

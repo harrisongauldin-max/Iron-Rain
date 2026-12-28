@@ -16,6 +16,7 @@ import { FACTIONS } from './data.js';
 import { battleTick } from './battle.js';
 import { ffStop } from './tactics.js';
 import { initGfxMenu, toggleGfx } from './gfxmenu.js';
+import * as CB from './custom.js';
 import { groundFrame } from './groundview.js';
 import { snap, lerpIn, lerpOut } from './interp.js';
 
@@ -103,11 +104,16 @@ async function boot() {
   $('closeHelp').onclick = () => { showHelp(false); if (S.paused) togglePause(); };
   for (const b of document.querySelectorAll('#diffs .btn')) b.onclick = () => { S.difficulty = +b.dataset.d; for (const o of document.querySelectorAll('#diffs .btn')) o.classList.toggle('on', o === b); };
   S.cam0 = S.cam; S.menuMode = 'camp';
-  const setMode = m => { S.menuMode = m; for (const o of document.querySelectorAll('#modes .btn')) o.classList.toggle('on', o.dataset.mode === m); document.body.classList.toggle('mcamp', m === 'camp'); $('start').textContent = m === 'camp' ? 'Begin the war' : 'Break the Line'; if (S.menuSaves) S.menuSaves(); };
+  const setMode = m => { S.menuMode = m; for (const o of document.querySelectorAll('#modes .btn')) o.classList.toggle('on', o.dataset.mode === m); document.body.classList.toggle('mcamp', m === 'camp'); document.body.classList.toggle('mcus', m === 'custom'); $('start').disabled = false; $('start').textContent = m === 'camp' ? 'Begin the war' : m === 'custom' ? 'Give battle' : 'Break the Line'; if (m === 'custom') CB.draw(); if (S.menuSaves) S.menuSaves(); };
   for (const b of document.querySelectorAll('#modes .btn')) b.onclick = () => setMode(b.dataset.mode);
-  setMode('camp');
+  CB.initCustom($('custom')); setMode('camp');
+  // a custom battle: fought, reported, and either fought again or back to the menu with the result
+  const custom = async () => {
+    let r; do { try { r = await CB.start(S.difficulty); } catch (e) { console.error(e); r = null; } } while (r && r.again);
+    S.cam = S.cam0; S.gameState = 'menu'; $('menu').classList.remove('hide'); setLowRes(true); attract(); setMode('custom'); if (r && !r.left) CB.draw(CB.summary(r));
+  };
   setQuitHandler(() => { S.cam = S.cam0; $('menu').classList.remove('hide'); S.gameState = 'menu'; setLowRes(true); attract(); if (S.menuSaves) S.menuSaves(); });
-  $('start').onclick = () => { initAudio(); setLowRes(false); $('menu').classList.add('hide'); if (S.menuMode === 'camp') { const f = POWOF[S.choice.player] || 'rep'; startCampaign(S.choice.player, S.difficulty, null, { ahist: !!S.ahist }); return; } S.cam = S.cam0; S.gameState = 'play'; newGame(); document.body.dataset.fac = { rising: 'rep', core: 'soc', rim: 'rim' }[S.choice.player] || 'rep'; buildUI(); S.paused = false; $('pauseTag').classList.add('hide'); $('bSnd').classList.toggle('on', !audio.muted); };
+  $('start').onclick = () => { initAudio(); setLowRes(false); $('menu').classList.add('hide'); if (S.menuMode === 'custom') { custom(); return; } if (S.menuMode === 'camp') { const f = POWOF[S.choice.player] || 'rep'; startCampaign(S.choice.player, S.difficulty, null, { ahist: !!S.ahist }); return; } S.cam = S.cam0; S.gameState = 'play'; newGame(); document.body.dataset.fac = { rising: 'rep', core: 'soc', rim: 'rim' }[S.choice.player] || 'rep'; buildUI(); S.paused = false; $('pauseTag').classList.add('hide'); $('bSnd').classList.toggle('on', !audio.muted); };
   // saved campaigns: Continue picks up the latest; Load lists the slots and takes a file
   const go = d => { initAudio(); setLowRes(false); $('menu').classList.add('hide'); $('loadp').classList.add('hide'); loadCampaign(d); };
   const saves = () => { const L = SV.listSlots(), camp = S.menuMode === 'camp'; $('bCont').classList.toggle('hide', !L.length || !camp); $('bLoad').classList.toggle('hide', !camp); if (!camp) $('loadp').classList.add('hide'); return L; };

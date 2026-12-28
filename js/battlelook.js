@@ -35,12 +35,14 @@ function envMap() {
 // once a frame. on: a battle is on screen; sun: the Sun in view coordinates; up: how high the camera stands (0 level, 1 overhead);
 // focus: the middle of the shadowed ground, reach: how far round it shadows fall
 const _d = new THREE.Vector3();
-export function light(on, sun, up, focus, reach, hemi) {
+let shade = 0, shadeT = 0; const LIT = new THREE.Color(0xfff3e2), DARK = new THREE.Color(0x9db8e6);
+export function light(on, sun, up, focus, reach, hemi, dark = 0) { // dark: how deep in a world's shadow the focus is
   if (!rig) return; const { amb, key, fill, rim, hard, keep } = rig;
-  if (rig.on !== on) { rig.on = on; [amb, key, fill, rim, rig.sun].forEach((l, i) => { l.intensity = keep[i] * (on ? [.14, 0, .1, .1, 0][i] : 1); }); hard.intensity = on ? 6.5 : 0; hard.visible = on;
+  if (rig.on !== on) { rig.on = on; shade = dark; [amb, key, fill, rim, rig.sun].forEach((l, i) => { l.intensity = keep[i] * (on ? [.14, 0, .1, .1, 0][i] : 1); }); hard.intensity = on ? 6.5 : 0; hard.visible = on;
     rig.scene.environment = on && preset().post ? envMap() : null; rig.scene.environmentIntensity = .8; }
   if (!on) { rig.torch.intensity = 0; return; }
-  hemi.intensity *= 1.7; // the world's own light, up from below, matters more with the lamps out
+  { const now = performance.now(), dt = Math.min(.5, (now - shadeT) / 1000); shadeT = now; shade += (dark - shade) * (1 - Math.exp(-2.5 * dt)); } hard.intensity = 6.5 * (1 - .95 * shade); hard.color.copy(LIT).lerp(DARK, shade); // behind a world there is only starlight, and what the guns and drives give
+  hemi.intensity *= 1.7 * (1 - .7 * shade); // the world's own light, up from below, matters more with the lamps out
   _d.set(sun.x - focus.x, 0, sun.z - focus.z).normalize(); _d.y = .3 + .75 * clampN(up, 0, 1); _d.normalize();
   hard.target.position.copy(focus); hard.position.copy(focus).addScaledVector(_d, reach * 3);
   const c = hard.shadow.camera; if (Math.abs(c.right / reach - 1) > .02) { c.left = c.bottom = -reach; c.right = c.top = reach; c.near = reach * .4; c.far = reach * 6; c.updateProjectionMatrix(); hard.shadow.normalBias = reach * 2 / SHADOW_PX * 1.4; }
